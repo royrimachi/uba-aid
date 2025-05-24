@@ -1,0 +1,218 @@
+---
+title: "Clase 2 Muestreo"
+author: "Mónica Cantoni"
+date: "29 de marzo de 2025"
+output: 
+  html_document:
+    toc: true
+    toc_depth: 3
+    toc_float: true
+    collapsed: true
+    smooth_scroll: true
+    theme: united
+    highlight: kate
+    df_print: paged
+    code_folding: show
+---
+# Configuración general
+
+```{r configuracion_gral}
+# indica desde dónde instalar paquetes
+options(repos = c(CRAN = "http://cran.rstudio.com")) 
+# Seteo de directorio de trabajo
+setwd("/Users/roy/Documents/Maestria/Análisis Inteligente de Datos/Clase 02 RStudio-20250401")
+# Muestra directorio de trabajo
+getwd() 
+
+```
+
+# Carga de datos
+
+```{r datos}
+library(readxl)
+
+DatosC01 <- read_excel("DatosC01.xlsx")
+View(DatosC01)
+attach(DatosC01)
+summary(DatosC01)
+```
+
+# Muestreo aleatorio simple sin reemplazo
+
+```{r massinrep}
+set.seed(848)  # Semilla para reproductibilidad
+
+n<-100         # Tamaño de la muestra
+muestra1<- sample(1:nrow(DatosC01),size=n,replace=FALSE)
+sort(muestra1)
+table(muestra1)
+
+# Otra forma de realizar el muestreo 
+# Usando paquete dplyr
+
+library(dplyr)
+muestra01 <- DatosC01 %>%
+  sample_n(size=100,replace=FALSE)
+muestra01
+summary(muestra01)
+
+```
+# Muestreo aleatorio simple con reemplazo
+```{r mascrep}
+muestra2<- sample(1:nrow(DatosC01),size=n,replace=TRUE)
+sort(muestra2)
+table(muestra2)
+
+
+# Otra forma de realizar el muestreo 
+# Usando paquete dplyr
+
+library(dplyr)
+muestra02 <- DatosC01 %>%
+  sample_n(size=100,replace=TRUE)
+muestra02
+summary(muestra02)
+```
+# Muestreo sistemático
+```{r muestreo sist}
+library(tibble)
+pob <- DatosC01
+N <- nrow(DatosC01)
+n <- 100                           # tamaño de muestra
+(intervalo <- ceiling(N/n))        # tamaño del intervalo k
+
+k <- intervalo
+arranque <- sample(1:intervalo,1)           # posición inicial
+indices <- seq(arranque,arranque+k*(n-1),k) # posiciones de la muestra
+DatosC01 %>%                                # selección de la muestra
+  rowid_to_column() %>% 
+  slice(indices)
+
+sort(indices)
+
+```
+# Muestreo estratificado
+```{r mestr}
+muestra3 <- DatosC01%>%
+  group_by(variedad)%>%
+  sample_n(1000)
+
+muestra3
+summary(muestra3)
+
+# Otra forma de realizar el muestreo estratificado
+
+library(splitstackshape)
+
+muestra4<-stratified(DatosC01, "variedad", 1000)
+
+muestra4
+
+table(muestra4$variedad)
+
+muestra4 = DatosC01 %>%
+  group_by(variedad) %>%
+  sample_n(1000, ) %>%
+  write.csv('muestra4.csv')
+
+library(readr)
+dt <- read.csv("muestra4.csv", encoding = "UTF-8", header = TRUE)
+dt
+```
+# Muestreo por conglomerados
+```{r conglomerado}
+
+set.seed(848)
+table(DatosC01$calidad)
+
+# Seleccionar aleatoriamente los conglomerados
+
+cluster <- sample(unique(DatosC01$calidad), size = 4, replace = F )
+
+# Seleccionar aleatoriamente 20 elementos de cada conglomerado de los seleccionados en el paso anterior
+muestra5 <- DatosC01 %>%
+  filter(calidad %in% cluster) %>%
+  group_by(calidad) %>%
+  sample_n(20)  
+
+table(muestra5$calidad)
+
+muestra5
+summary(muestra5)
+```
+# Separación en entrenamiento y prueba 
+```{r tt}
+
+library(caTools)
+set.seed(1234)
+split <- sample.split(DatosC01$variedad, SplitRatio = 0.80)
+training_set <- subset(DatosC01, split == TRUE)
+test_set <- subset(DatosC01, split == FALSE)
+
+# Para verificar la proporción de elementos en cada grupo
+
+table(training_set$variedad)
+
+table(test_set$variedad)
+
+```
+# Analisis descriptivo
+```{r eda}
+dim(training_set)
+summary(training_set)
+dim(test_set)
+summary(test_set)
+```
+# Validación cruzada
+```{r validacion cruzada}
+library(caret)
+folds <- createFolds(training_set$variedad, k = 10)
+folds
+
+# Visualizar algunos registros de los primeros folds
+
+fold1_train <- DatosC01[-folds[[1]], ]  # Datos de entrenamiento del Fold 1
+fold1_test <- DatosC01[folds[[1]], ]    # Datos de prueba del Fold 1
+
+dim(fold1_train)
+head(fold1_train)  # Ver primeras filas del conjunto de entrenamiento
+dim(fold1_test)
+head(fold1_test)   # Ver primeras filas del conjunto de prueba
+
+summary(fold1_train)
+summary(fold1_test)
+
+fold2_train <- DatosC01[-folds[[2]],]  # Datos de entrenamiento del Fold 2
+fold2_test <- DatosC01[folds[[2]],]    # Datos de prueba del Fold 2
+
+dim(fold2_train)
+head(fold2_train)  # Ver primeras filas del conjunto de entrenamiento
+dim(fold2_test)
+head(fold2_test)   # Ver primeras filas del conjunto de prueba
+
+summary(fold2_train)
+summary(fold2_test)
+```
+
+
+# Remuestreo
+```{r remuestreo}
+# Instalar y cargar librería
+install.packages("boot")
+library(boot)
+
+# Función estadística a estimar (media en este caso)
+media_pH <- function(data, indices) {
+  return(mean(data$pH[indices]))  # Se seleccionan índices con reemplazo
+}
+
+set.seed(848)
+
+# Aplicar bootstrap con 1000 réplicas
+resultados_boot <- boot(data = DatosC01, statistic = media_pH, R = 1000)
+
+# Ver resultados
+hist(DatosC01$pH)
+print(resultados_boot)
+plot(resultados_boot)  # Histograma de medias remuestreadas
+```

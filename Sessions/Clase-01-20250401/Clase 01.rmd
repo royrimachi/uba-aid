@@ -1,0 +1,214 @@
+---
+title: "Clase 1: Introducción a R y Análisis de datos (EDA)"
+author: "Mónica Cantoni"
+date: "22/03/2025"
+output:
+   html_document:
+     toc: yes
+     code_folding: show
+     toc_float: yes
+     df_print: paged
+     theme: united
+     code_download: true
+---
+# Configuración general
+
+```{r configuracion_gral}
+library(dplyr)
+library(e1071)  
+library(psych) 
+library(readxl) 
+library(knitr)  
+library(tidyr)
+library(writexl)
+# indica desde dónde instalar paquetes
+options(repos = c(CRAN = "http://cran.rstudio.com")) 
+# Seteo de directorio de trabajo
+setwd("/Users/roy/Documents/Maestria/Análisis Inteligente de Datos/Clase 01 en RStudio-20250401")
+# Muestra directorio de trabajo
+getwd() 
+options(digits = 4)
+
+```
+# Carga de archivo Excel
+
+```{r datos Excel}
+library(readxl)
+DatosC01 <- read_excel("DatosC01.xlsx")
+View(DatosC01)
+head(DatosC01)
+
+```
+# Carga de datos de archivo CSV
+
+```{r datos CSV}
+library(readr)
+DatosC01 <- read_delim("DatosC01.csv", delim = ";", escape_double = FALSE, trim_ws = TRUE)
+# escape_double: El archivo escapa de las comillas duplicándolas? es decir, si esta opción es TRUE, el valor """"representa una comilla simple, \".
+# trim_ws: ¿Se deben eliminar los espacios iniciales y finales (espacios ASCII y tabulaciones) de cada campo antes de analizarlo?
+View(DatosC01)
+head(DatosC01)
+```
+
+# Análisis exploratorio y descriptivo
+
+```{r eda}
+
+dim(DatosC01) # Dimensión del dataset
+colnames(DatosC01) # Nombre de las columnas (atributos)
+str(DatosC01) # Tipo de datos
+
+head(DatosC01, 10) # Visualiza los 10 primeros registros
+tail(DatosC01, 10) # Visualiza los 10 últimos registros
+
+# Resumen estadístico de las variables 
+summary(DatosC01, digits=4)
+
+# Medidas estadísticas 
+mean(DatosC01$pH) # calcula la media 
+
+median(DatosC01$pH) # calcula la mediana 
+
+attach(DatosC01) # La función attach() nos permite acceder fácilmente a las "columnas" de un data frame.
+
+mean(pH)
+
+median(pH)
+
+# Función para calcular la moda
+mode <- function(x) {return(as.numeric(names(which.max(table(x)))))}
+mode(pH)
+
+min(pH) #mínimo
+
+max(pH) # máximo
+
+range(pH) # Rango
+
+Rango<-max(pH)-min(pH);Rango # Amplitud de rango
+
+sd(pH) # desviación estándar 
+
+var(pH) # varianza 
+
+CV<-(sd(pH)/mean(pH))*100;CV # Coeficiente de variación
+
+n<-length(pH); n # Tamaño de la muestra
+
+EE<-sd(pH)/sqrt(n); EE # Error estándar de la media
+
+mad(pH) # MAD mediana de los desvíos absolutos respecto de la mediana
+
+quantile(pH, probs = seq(0, 1, 0.25))
+
+quantile(pH, probs = seq(0, 1, 0.10))
+
+fivenum(pH) # Los cinco puntos para una variable
+
+quantile(pH, 0.75) # Calcula percentiles
+
+IQR(pH) # Rango intercuartílico
+
+Media=mean(pH)
+Mediana=median(pH)
+Desv_est=sd(pH)
+Varianza=var(pH)
+Descriptiva<-data.frame(Media,Mediana,Desv_est,Varianza,CV,n,EE)
+print(Descriptiva)
+```
+
+# Frecuencia
+
+```{r frecuencia}
+tab_variedad = table(variedad)
+
+tab_variedad
+
+prop.table(tab_variedad)
+
+prop.table(tab_variedad)*100
+
+tab_calidad = table(calidad)
+
+tab_calidad
+
+prop.table(tab_calidad)
+
+prop.table(tab_calidad)*100
+```
+
+# Gráficos
+## Histograma
+
+```{r graficos}
+# Diagrama de Dispersión 
+plot(pH)
+
+# Histograma
+
+hist(pH)
+
+```
+
+## Boxplot
+
+```{r graf}
+boxplot(DatosC01$pH)
+boxplot(`acidez fija`, horizontal = TRUE)
+```
+
+## Gráfico circular
+
+```{r gc}
+
+pie(tab_variedad) 
+
+pie(tab_calidad)
+
+```
+
+## Tallo hoja con otros datos
+
+```{r th}
+stem(calidad, scale = 1, width = 80, atom = 1e-08)
+```
+## Tabla Resumen
+```{r eda2}
+
+
+# Estadísticas descriptivas
+Mode <- function(x) {
+  ux <- unique(na.omit(x))
+  ux[which.max(tabulate(match(x, ux)))]
+}
+
+summary_stats <- DatosC01 %>%
+  summarise(across(c(cloruros, densidad, pH, sulfatos, alcohol, 'acidez volátil',	'ácido cítrico',	'azúcar residual','anhídrido sulfuroso libre',	'anhídrido sulfuroso total'), 
+                   list(
+                     #n = ~sum(!is.na(.)),
+                     Min = ~min(., na.rm = TRUE),
+                     Max = ~max(., na.rm = TRUE),
+                     Media = ~mean(., na.rm = TRUE),
+                     Mediana = ~median(., na.rm = TRUE),
+                     Moda = ~Mode(.),
+                     Varianza = ~var(., na.rm = TRUE),
+                     Desvío = ~sd(., na.rm = TRUE),
+                     CV = ~sd(., na.rm = TRUE) / mean(., na.rm = TRUE),
+                     Q1 = ~quantile(., 0.25, na.rm = TRUE),
+                     Q3 = ~quantile(., 0.75, na.rm = TRUE),
+                     IQR = ~IQR(., na.rm = TRUE),
+                     MAD = ~mad(., na.rm = TRUE),
+                     Asimetría = ~skewness(., na.rm = TRUE),
+                     Kurtosis = ~kurtosis(., na.rm = TRUE)
+                   ), .names = "{.fn}_{.col}"))
+
+summary_stats_wide <- summary_stats %>%
+  pivot_longer(cols = everything(), names_to = "Statistic_Variable", values_to = "Value") %>%
+  separate(Statistic_Variable, into = c("Variable","Estadísticas"), sep = "_") %>%
+  pivot_wider(names_from = Variable, values_from = Value)
+
+knitr::kable(summary_stats_wide, format = "html", 
+             caption = "Estadísticas Descriptivas de las Variables Cuantitativas",
+             col.names = NA,
+             align = 'c')
+```

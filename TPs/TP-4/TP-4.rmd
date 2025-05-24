@@ -1,0 +1,44 @@
+---
+title: "R Notebook"
+author: "Roy Joseph Rimachi Costillas"
+output:
+    html_document:
+        toc: yes
+        code_folding: show
+        toc_float: yes
+        df_print: paged
+        theme: united
+        code_download: true
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r include = FALSE}
+library(tidyverse)
+library(FactoMineR)
+library(factoextra)
+```
+
+## Lectura de datos y obtención de muestra
+```{r}
+set.seed(927)
+
+sample <- read_csv('obesidad.csv')
+sample <- sample %>% sample_n(500)
+
+glimpse(sample)
+```
+
+### 1. Seleccione dos variables categóricas ¿Hay dependencia entre las variables seleccionadas?
+
+Para este caso seleccionaremos las variables categóricas:
+
+* CAEC: Que indica la frecuencia de consumo de alimentos entre comidas.
+* CALC: Que indica si el individuo ha calculado su ingesta calórica diaria.
+
+
+### 2. Realice un Análisis de Correspondencias Simple con las variables seleccionadas en el punto 1. Muestre el biplot e interpretar los resultados. ¿Qué indican las dimensiones principales? ¿Qué asociaciones se observan entre las categorías de las variables?
+
+### 3. Realice un Análisis de Correspondencias Múltiple utilizando al menos 4 variables categóricas. Considere la opción de discretizar variables cuantitativas.¿Qué variables contribuyen más a las dimensiones principales? Mostrar el biplot e interpretar los resultados. Concluya.

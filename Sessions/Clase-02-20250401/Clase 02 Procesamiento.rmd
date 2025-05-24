@@ -1,0 +1,264 @@
+---
+title: "Clase 2: Preparación de datos para el modelado"
+author: "Mónica Cantoni"
+date: "29/03/2025"
+output:
+   html_document:
+     toc: yes
+     code_folding: show
+     toc_float: yes
+     df_print: paged
+     theme: united
+     code_download: true
+---
+
+# Configuración general
+
+```{r configuracion_gral}
+library(dplyr)
+library(e1071)  
+library(psych) 
+library(readxl) 
+library(readr)
+library(knitr)  
+library(tidyr)
+library(writexl)
+library(sf)
+library(ggplot2)
+library(maps)
+library(rnaturalearth)
+library(rnaturalearthdata)
+library(knitr)
+library(kableExtra)
+
+# indica desde dónde instalar paquetes
+options(repos = c(CRAN = "http://cran.rstudio.com")) 
+# Seteo de directorio de trabajo
+setwd("/Users/roy/Documents/Material - Maestria/AID/Clase 02 RStudio-20250401")
+# Muestra directorio de trabajo
+getwd() 
+options(digits = 4)   # decimales
+options(scipen = 999) # para evitar la anotación científica 
+```
+
+# Carga de datos de archivo CSV
+
+```{r datos CSV}
+data <- read.csv("DatosC02.csv", encoding = "UTF-8", header = TRUE)
+attach(data)
+View(data)
+head(data)
+```
+
+# Selección de datos
+
+```{r filtrado}
+
+dt <- subset(data, select = c("id", "l3", "lat", "lon", "rooms","bedrooms", "bathrooms", "surface_total","surface_covered","price"))
+
+# Aplicación de filtros para datos de Argentina, Capital Federal, PH y venta
+
+dt <- dt %>%
+  filter(
+    l1 == "Argentina",
+    l2 == "Capital Federal",
+    property_type == "PH",
+    operation_type == "Venta")
+
+head(dt)
+```
+
+# Análisis exploratorio de datos
+
+```{r eda}
+
+dim(dt) # Dimensión del dataset
+colnames(dt) # Nombre de las columnas (atributos)
+str(dt) # Tipo de datos
+
+head(dt, 10) # Visualiza los 10 primeros registros
+tail(dt, 10) # Visualiza los 10 últimos registros
+
+```
+# Preparación de datos para el modelado
+
+## Valores faltantes
+
+```{r na}
+# Contar la cantidad de valores NA por columna
+na_counts <- sapply(dt, function(x) sum(is.na(x)))
+
+# Mostrar el resultado
+print(na_counts)
+
+# Imputaciones
+dt <- dt %>%
+  mutate(bedrooms = ifelse(is.na(bedrooms) & !is.na(rooms), rooms - 1, bedrooms))
+sum(is.na(dt$bedrooms))  # Número de valores nulos en bedrooms
+
+dt <- dt %>%
+  mutate(surface_total = ifelse(is.na(surface_total) & !is.na(surface_covered), surface_covered , surface_total))
+
+dt <- dt %>%
+  mutate(surface_covered = ifelse(is.na(surface_covered) & !is.na(surface_total), surface_total , surface_covered))
+
+sum(is.na(dt$surface_total))  
+sum(is.na(dt$surface_covered))  
+
+dt <- dt %>% 
+  filter_all(all_vars(!is.na(.)))
+
+na_counts <- sapply(dt, function(x) sum(is.na(x)))
+print(na_counts)
+```
+
+## Duplicados
+
+```{r dup}
+
+any(duplicated(dt))
+
+View(dt)
+```
+
+## Geolocalización
+
+```{r mapa}
+#  Convertir a un objeto espacial (sf)
+df_sf <- st_as_sf(dt, coords = c("lon", "lat"), crs = 4326)  # CRS 4326 = WGS 84
+
+#  Cargar el mapa de Argentina
+world <- ne_countries(type = "countries", country= "argentina", scale = "small", returnclass = "sf")
+
+#  Graficar el mapa con puntos
+ggplot() +
+  geom_sf(data = world, fill = "lightgrey", color = "black") +  # Mapa base
+  geom_sf(data = df_sf, color = "red", size = 1) +  # Puntos en rojo
+  theme_minimal() +
+  ggtitle("Puntos sobre el mapa de Argentina")
+```
+
+## Intercambio las columnas lat lon porque están invertidas en el data set
+
+```{r intercambio}
+temp <- dt$lat
+dt$lat <- dt$lon
+dt$lon <- temp
+glimpse(dt)
+head(dt)
+```
+
+## Geolocalización luego de intercambiar lat y lon
+
+```{r mapa2}
+
+#  Convertir a un objeto espacial (sf)
+df_sf <- st_as_sf(dt, coords = c("lon", "lat"), crs = 4326)  # CRS 4326 = WGS 84
+
+#  Cargar el mapa de Argentina
+world <- ne_countries(type = "countries", country= "argentina", scale = "small", returnclass = "sf")
+#  Graficar el mapa con puntos
+ggplot() +
+  geom_sf(data = world, fill = "lightgrey", color = "black") +  # Mapa base
+  geom_sf(data = df_sf, color = "red", size = 1) +  # Puntos en rojo
+  theme_minimal() +
+  ggtitle("Puntos sobre el mapa de Argentina")
+
+```
+
+## Geolocalización en CABA
+
+```{r mapa3}
+
+# Filtrado de valores atípicos
+
+dt <- dt %>% filter(dt$lat < -34.5 )
+
+comunas <- st_read('https://bitsandbricks.github.io/data/CABA_comunas.geojson')
+
+#   Convertir a un objeto espacial (sf)
+df_sf <- st_as_sf(dt, coords = c("lon", "lat"), crs = 4326)  # CRS 4326 = WGS 84
+
+#  Cargar el mapa de Argentina
+world <- ne_countries(type = "countries", country= "argentina", scale = "small", returnclass = "sf")
+
+# Graficar el mapa con puntos
+ggplot(comunas) +
+  geom_sf()+
+  geom_sf(data = df_sf, color = "red", size = 1) +  # Puntos en rojo
+  ggtitle("Puntos sobre el mapa de Buenos Aires") 
+
+
+ggplot(comunas) +
+  geom_sf(aes(fill = comunas)) +
+  geom_sf(data = df_sf, color = "black", size = 1) +  # Puntos en negro
+  ggtitle("Puntos sobre el mapa de Buenos Aires con comunas") 
+
+```
+
+# Análisis descriptivo de datos
+
+```{r eda1}
+
+dt_num <- select_if(dt, is.numeric)
+dt_num <- dt_num %>% select(-id)
+resumen_basico <- summary(dt_num)
+print(resumen_basico)
+
+minimos <- apply(dt_num, 2, min, na.rm = TRUE)
+maximos <- apply(dt_num, 2, max, na.rm = TRUE)
+medias <- colMeans(dt_num, na.rm = TRUE)
+medianas <- apply(dt_num, 2, median, na.rm = TRUE)
+varianzas <- apply(dt_num, 2, var, na.rm = TRUE)
+desviaciones_estandar <- apply(dt_num, 2, sd, na.rm = TRUE)
+coeficientes_de_variacion <- desviaciones_estandar / medias
+cuartiles_1 <- apply(dt_num, 2, quantile, probs = 0.25, na.rm = TRUE)
+cuartiles_3 <- apply(dt_num, 2, quantile, probs = 0.75, na.rm = TRUE)
+rango_intercuartilico <- cuartiles_3 - cuartiles_1
+MAD <- mad(dt_num, constant = 1, na.rm = TRUE)
+asimetrias <- apply(dt_num, 2, skewness, na.rm = TRUE)
+curtosis <- apply(dt_num, 2, kurtosis, na.rm = TRUE)
+```
+
+## Tabla con medidas descriptivas
+
+```{r eda2}
+
+tabla_descriptiva <- data.frame(
+  Cantidad_de_datos = colSums(!is.na(dt_num)),
+  Minimo = minimos,
+  Maximo = maximos,
+  Media = medias,
+  Mediana = medianas,
+  Varianza = varianzas,
+  "Desviacion Estandar" = desviaciones_estandar,
+  "Coeficiente de Variacion" = coeficientes_de_variacion,
+  "Cuartil 1" = cuartiles_1,
+  "Cuartil 3" = cuartiles_3,
+  "Rango Intercuartilico" = rango_intercuartilico,
+  MAD = MAD,
+  Asimetria = asimetrias,
+  Curtosis = curtosis
+)
+```
+
+## Tabla con formato
+
+```{r tabla}
+
+kable(tabla_descriptiva, caption = "Tabla Descriptiva de Medidas Estadísticas") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive")) %>%
+  column_spec(1, bold = TRUE) %>%
+  kable_classic(full_width = F, html_font = "Arial")
+
+boxplot(dt_num$rooms, main = "Ambientes", horizontal = TRUE)
+boxplot(dt_num$bedrooms, main = "Habitaciones",horizontal = TRUE)
+boxplot(dt_num$bathrooms, main = "Baños",horizontal = TRUE) 
+boxplot(dt_num$surface_total,main = "Superficie total", horizontal = TRUE)
+boxplot(dt_num$surface_covered,main = "Superficie cubierta", horizontal = TRUE)
+boxplot(dt_num$price, main = "Precio",horizontal = TRUE)
+
+```
+
+## Sugerencia: seguir el preprocesamiento de datos según lo que se observa
+

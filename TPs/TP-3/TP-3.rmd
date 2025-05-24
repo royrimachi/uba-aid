@@ -1,0 +1,378 @@
+---
+title: "Análisis de componentes principales - PCA"
+author: "Roy Joseph Rimachi Costillas"
+date: "`r Sys.Date()`"
+output:
+html_document:
+toc: yes
+code_folding: show
+toc_float: yes
+df_print: paged
+theme: united
+code_download: true
+---
+
+```{r configuracion_general}
+library(readr)
+library(dplyr)
+library(psych)
+library(kableExtra)
+library(ggplot2)
+library(plotly)
+library(corrplot)
+```
+
+
+## Lectura de datos y obtención de muestra
+
+```{r}
+data_set_path <- 'player_stats.csv'
+df <- read_csv(data_set_path)
+
+set.seed(927)
+
+df_sample <- df %>% sample_n(2000)
+
+kable(head(df_sample), "html") %>%
+  kable_styling(
+    bootstrap_options = c("responsive", "hover", "striped"),
+    full_width = FALSE,
+    position = "center"
+  ) %>%
+  scroll_box(width = "100%", height = "auto")
+```
+## Análisis exploratorio de datos y preprocesamiento
+
+Descripción de los atributos del conjunto de datos: https://www.kaggle.com/datasets/rehandl23/fifa-24-player-stats-dataset
+
+### 1. Analice la presencia de valores faltantes y datos duplicados.
+
+```{r}
+valores_faltantes <- colSums(is.na(df_sample))
+datos_duplicados <- sum(duplicated(df_sample))
+
+cat("- Reporte valores faltantes:\n"); print(valores_faltantes[valores_faltantes > 0])
+cat("- Existen ", datos_duplicados, "registros duplicados")
+```
+
+### 2. Seleccione un subconjunto de variables relevantes para realizar el PCA. Justifique la selección.
+
+Para seleccionar los atributos, primero explorémos los atributos numéricos:
+
+1. Los atributos en general representan un puntaje con respecto a una habilidad de un jugador. La excepción son los atributos de edad, peso y altura.
+2. Los atributos cuyo nombre empieza en gk_ se refieren a las habilidades de los arqueros.
+3. Las habilidades de marcado presentan algunos datos faltantes, pero los registros con valores tienen `None`
+
+En este sentido, trabajaremos con las habilidades de los jugadores para determinar su posición en el campo, para lo cual será necesario todas las habilidades registradas con excepción de:
+ - El atributo `marking` que como pudimos observar solo contiene valores nulos y `None`.
+ - Los atributos como peso, altura y edad.
+
+```{r}
+df_num <- df_sample |> select(7:8, 10:40)
+
+kable(head(df_num), "html") %>%
+  kable_styling(
+    bootstrap_options = c("responsive", "hover", "striped"),
+    full_width = FALSE,
+    position = "center"
+  ) %>%
+  scroll_box(width = "100%", height = "auto")
+```
+
+### 3. Realice una descripción de las variables numéricas seleccionadas
+```{r}
+
+kable(describe(df_num, fast = FALSE), "html") %>%
+  kable_styling(
+    bootstrap_options = c("responsive", "hover", "striped"),
+    full_width = FALSE,
+    position = "center"
+  ) %>%
+  scroll_box(width = "100%", height = "auto")
+```
+
+
+De la tabla descriptiva de los atributos, podemos observar que:
+
+ - Los atributos de peso, altura, edad y valor muestran un rango de valores diferente al resto.
+ - El resto de atributos, que registran puntajes por habilidad, parecen tener el mismo rango de valores.
+
+#### Matriz de correlación
+
+```{r}
+df_num <- df_num %>% select(where(is.numeric))
+m_cor <- cor(df_num)
+```
+
+```{r}
+# Crea la matriz de correlación usando circulos
+corrplot(m_cor,
+         method="circle",
+         type = "upper",
+         diag= FALSE)
+```
+
+* Podemos observar que los atributos de arqueros (gk_) tienen una correlación negativa comparada con el resto de atributos, pero existe una correlación positiva fuerte entre ellos.
+
+Para una mejor visualización, utilizamos plotly.
+
+```{r}
+plot_ly(z = m_cor,
+        x = colnames(m_cor),
+        y = colnames(m_cor),
+        type = "heatmap")
+```
+
+#### Matriz de varianzas y covarianzas
+
+```{r}
+m_cov <-round(cov(df_num),2)
+
+kable(m_cov, "html") %>%
+  kable_styling(
+    bootstrap_options = c("responsive", "hover", "striped"),
+    full_width = FALSE,
+    position = "center"
+  ) %>%
+  scroll_box(width = "100%", height = "auto")
+```
+
+```{r}
+traza_cov <- sum(diag(m_cov))
+
+cat('El valor de la traza es: ', traza_cov, '\n')
+```
+
+```{r}
+m_cov_AA <- eigen(m_cov)
+autovalores_cov <- m_cov_AA$values
+cat('Los autovalores son:', '\n') ; print(round(autovalores_cov, 2))
+```
+### 4. ¿Se estandarizaron las variables? Justifique.
+
+Observamos en la matriz de varianza y covarianza que los atributos no tienen la misma unidad, por lo cual no son comparables y se deben estandarizar.
+
+La matriz de covarianzas con los datos estandarizados lucen de la siguiente forma:
+
+```{r}
+df_estandar <- data.frame(scale(df_num))
+
+kable(round(cov(df_estandar),2), "html") %>%
+  kable_styling(
+    bootstrap_options = c("responsive", "hover", "striped"),
+    full_width = FALSE,
+    position = "center"
+  ) %>%
+  scroll_box(width = "100%", height = "auto")
+```
+
+## PCA e interpretación
+
+### 5. Realice el PCA sobre las variables seleccionadas. ¿Con cuántas componentes decide quedarse luego de la reducción de dimensionalidad?
+
+Necesitamos escalar los atributos, por lo cual usaremos el parámetro `scale = TRUE`
+
+```{r}
+pca <- prcomp(df_num,
+              scale = TRUE)
+names(pca)
+```
+
+#### Variabilidad
+
+Necesitamos saber la proporción de variabilidad de cada componente para determinar con que componentes nos quedaremos:
+
+```{r}
+prop_varianza <- pca$sdev^2 / sum(pca$sdev^2)
+prop_varianza
+```
+
+```{r}
+ggplot(data = data.frame(prop_varianza, pc = 1:33),
+       aes(x = pc, y = prop_varianza)) +
+  geom_col(width = 0.4) +
+  scale_y_continuous(limits = c(0,0.6)) +
+  theme_bw() +
+  labs(x = "Componente principal",
+       y = "Prop. de varianza explicada")
+```
+```{r}
+prop_varianza <- pca$sdev^2 / sum(pca$sdev^2)
+prop_varianza_acum <- cumsum(prop_varianza)
+prop_varianza_acum
+```
+
+Con el gráfico y los resultados de las tablas observamos que los componentes de 1 a 5 poseen la mayor variabilidad de los datos.
+
+#### Eligiendo el número de componentes
+
+Para elegir adecuadamente la cantidad de componentes utilizaremos el método de Kaiser y el criterio del bastón roto
+
+##### Método de Kaiser
+
+```{r}
+screeplot(pca, type = "l", npcs = 33)
+abline(h = 1, col="red", lty=5)
+legend("topright", legend=c("Eigenvalue = 1"),
+       col=c("red"), lty=5, cex=0.6)
+```
+
+* Según el metodo de Kaiser deberiamos elegir 5 componentes para explicar adecuadamente el conjunto de datos.
+
+##### Método del bastón roto
+
+```{r}
+library(factoextra)
+
+fviz_eig(pca, ncp =33, addlabels = TRUE, main="")
+```
+
+Del método del bastón roto podemos observar que entre 3 a 5 componentes contienen la mayor variabilidad del conjunto de datos
+
+Como conclusión podemos interpretar que se sugiere una elección de componentes de entre 3 a 5. Pero 5 componentes no podrían ser visualizados, podriamos entonces probar con 2 o 3 componentes.
+
+### 6. Interprete las cargas factoriales de las primeras dos componentes principales. ¿Qué atributos de los jugadores están más representados en cada componente? Mostrar el biplot del PCA realizado.
+
+#### Cargas factoriales
+
+```{r}
+kable(round(pca$rotation,2), "html") %>%
+  kable_styling(
+    bootstrap_options = c("responsive", "hover", "striped"),
+    full_width = FALSE,
+    position = "center"
+  ) %>%
+  scroll_box(width = "100%", height = "auto")
+```
+
+```{r}
+contrib <- as.matrix(round(pca$rotation,2))
+corrplot(contrib,is.corr=FALSE)
+```
+```{r}
+carga1 = data.frame(cbind(X=1:length(df_num),
+                          primeracarga=data.frame(pca$rotation)[,1]))
+carga2 = data.frame(cbind(X=1:length(df_num),
+                          segundacarga=data.frame(pca$rotation)[,2]))
+cbind(carga1,carga2)
+```
+
+```{r}
+ggplot(carga1, aes(colnames(df_num) ,primeracarga)) + 
+       geom_bar (stat="identity" , 
+       position="dodge" ,
+       fill ="royalblue" ,
+       width =0.5 ) + xlab( 'Variables' ) + ylab('Primera carga' )+ theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+La primera componente parece enfocarse en los atributos de los arqueros.
+
+```{r}
+ggplot(carga2, aes(colnames(df_num) , segundacarga)) + 
+       geom_bar (stat="identity" , 
+       position="dodge" ,
+       fill ="royalblue" ,
+       width =0.5 ) + xlab( 'Variables' ) + ylab('Segunda carga' )+ theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+La segunda componente parece explicar más las habilidades de los defensas.
+
+
+#### Biplot
+
+```{r}
+library(ggfortify)
+library(ggrepel)
+
+autoplot(pca, 
+         data = df_num, 
+         loadings = TRUE, 
+         loadings.colour = 'red',  # Color de las líneas (flechas)
+         loadings.label = TRUE, 
+         loadings.label.size = 5,    # Tamaño del texto
+         loadings.label.colour = 'red',  # Color de las etiquetas en rojo
+         loadings.label.vjust = 1.5,     # Ajuste vertical de las etiquetas
+         loadings.label.hjust = 0.5,     # Ajuste horizontal
+         loadings.label.repel = TRUE,
+         ) +
+  theme_minimal()  # Fondo limpio
+```
+
+
+Del gráfico biplot podemos observar que:
+
+* La primera componente (PC1) separa el tipo de jugador que tiene más habilidades para ser arquero y los jugadores que poseen un mayor control sobre el balón, aguante y lanzar centros.
+* La segunda componente (PC2) marca notablemente las habilidades que comunmente se observan en jugadores con posición de defensa (con los puntos entre 0 y 0.06) y las habilidades observadas en delanteros como finalizar jugada, voleo y potencia de tiro.
+
+
+### 7. Identifique si hay agrupamientos naturales de jugadores en función de las características seleccionadas. Interprete y concluya.
+
+El conjunto de puntos en el diagrama parece tener una separación en tres grupos naturales:
+
+* Un grupo notablemente separado en la esquina inferior derecha en la cual se encuentran los arqueros.
+* Un grupo en la esquina inferior izquierda que agrupa a jugadores con habilidades para delanteros, como voleo, finalización de jugadas y potencia de tiro.
+* Un grupo en la esquina superior izquierda que agrupa a jugadores con habilidades para defensas, como barrida, intercepción, agresividad. y fuerza
+
+
+### 8. Elegir una técnica de PCA robusto y aplicarla sobre la base de datos. Compare los resultados con los obtenidos anteriormente. Concluir.
+
+Para este caso obtaremos por usar el Elipsoide de volumen mínimo (MVE).
+
+```{r}
+pca_mve <-princomp(df_num, 
+                   cor=TRUE, 
+                   scores=TRUE,
+                   covmat=MASS::cov.mve(df_num))#se especifica MVE
+summary(pca_mve)
+```
+
+```{r}
+library(ggpubr)
+
+par(mfrow=c(2,1))
+p1 <-fviz_eig(pca, ncp = 10, addlabels = TRUE, main="No robusto")
+p2<- fviz_eig(pca_mve, ncp = 10, addlabels = TRUE, main="MVE")
+
+ggarrange(p1,p2, nrow = 1, ncol = 2)
+```
+
+Se puede observar que:
+* La componente 1 tuvo una reducción en cuanta a varianza explicada del $58.8%$ al $55.5%$.
+* La componente 2 tuvo un crecimiento mínimo pasando de $12.8%$ a $14.1%$
+
+
+```{r}
+screeplot(pca_mve, type = "l", npcs = 7)
+abline(h = 1, col = "red", lty = 5)
+legend(
+  "topright",
+  legend = c("Eigenvalue = 1"),
+  col = c("red"),
+  lty = 5,
+  cex = 0.6
+)
+```
+
+Después de aplicar la técnica de PCA robusto MVE, podemos observar que la cantidad de componentes a elegir no varia, siendo 5 la cantidad de componentes que se recomienda utilizar.
+
+```{r}
+autoplot(pca_mve, 
+         data = df_num, 
+         loadings = TRUE, 
+         loadings.colour = 'red',  # Color de las líneas (flechas)
+         loadings.label = TRUE, 
+         loadings.label.size = 5,    # Tamaño del texto
+         loadings.label.colour = 'red',  # Color de las etiquetas en rojo
+         loadings.label.vjust = 1.5,     # Ajuste vertical de las etiquetas
+         loadings.label.hjust = 0.5,     # Ajuste horizontal
+         loadings.label.repel = TRUE,
+         ) +
+  theme_minimal()  # Fondo limpio
+```
+Con el biplot podemos observar que la tecnica de PCA robusto no cambio la relación previa que tenián las componentes. La primera componente sigue siendo la que agrupa más a jugadores con habilidades para ser arqueros.
+
+#### Conclusión
+
+Es probable que debido a la alta dimensionalidad del conjunto de datos no se pudieran diferenciar más agrupamientos naturales entre los datos de los jugadores que no son arqueros. Sin embargo, las técnicas de PCA pudieron ayudar a diferenciar claramente los registros de jugadores con mayor habilidad de arquero.
+
+
+

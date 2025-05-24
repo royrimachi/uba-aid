@@ -1,0 +1,576 @@
+---
+title: "TP-1"
+author: "Roy Joseph Rimachi Costillas"
+date: "2025-04-01"
+output: 
+  html_document:
+     toc: yes
+     code_folding: show
+     toc_float: yes
+     df_print: paged
+     theme: united
+     code_download: true
+---
+
+# 1. Configuración general
+
+```{r configuracion_gral}
+library(dplyr)
+library(e1071)
+library(psych)
+library(knitr)
+library(tidyr)
+library(lubridate)
+
+# indica desde dónde instalar paquetes
+options(repos = c(CRAN = "http://cran.rstudio.com"))
+# Seteo de directorio de trabajo
+setwd("/Users/roy/Documents/Material - Maestria/AID/TP-1")
+# Muestra directorio de trabajo
+getwd()
+options(digits = 4)
+```
+# 2. Carga del dataset
+
+```{r datos CSV}
+library(readr)
+sales_df <- read_csv("dirty_cafe_sales.csv", show_col_types = FALSE)
+
+head(sales_df)
+```
+
+# 3. Análisis exploratorio inicial
+```{r eda}
+n <- length(sales_df$`Transaction ID`)
+n
+
+colSums(is.na(sales_df))
+
+spec(sales_df)
+
+dim(sales_df)
+
+str(sales_df)
+
+df_no_num <- as.data.frame(sales_df)
+
+df_no_num <- df_no_num[, !(names(df_no_num) %in% c("Price Per Unit","Total Spent", "Quantity"))]
+
+summary(df_no_num)
+```
+
+```{r eda2}
+df_num <- as.data.frame(sales_df)
+
+
+df_num$`Price Per Unit` <- suppressWarnings(as.numeric(sales_df$`Price Per Unit`))
+df_num$Quantity <- suppressWarnings(as.numeric(sales_df$Quantity))
+df_num$`Total Spent` <- suppressWarnings(as.numeric(sales_df$`Total Spent`))
+
+df_num <- df_num[!is.na(df_num$`Price Per Unit`), ]
+df_num <- df_num[!is.na(df_num$Quantity), ]
+df_num <- df_num[!is.na(df_num$`Total Spent`), ]
+
+df_num <- df_num[, (names(df_num) %in% c("Price Per Unit","Total Spent", "Quantity"))]
+
+resumen_basico <- summary(df_num)
+print(resumen_basico)
+```
+
+
+## a. Visualización de valores presentes
+```{r valores_presentes}
+item_values = unique(sales_df$Item)
+
+quantity_values = unique(sales_df$Quantity)
+
+payment_method_values = unique(sales_df$`Payment Method`)
+
+location_values = unique(sales_df$Location)
+
+print(item_values)
+
+print(quantity_values)
+
+print(payment_method_values)
+
+print(location_values)
+```
+
+```{r frecuencias}
+# Para propósitos visuales asignamos "NA" a los valores nulos.
+no_na_df <- as.data.frame(sales_df)
+no_na_df$`Price Per Unit`[is.na(no_na_df$`Price Per Unit`)] <- 'NA'
+no_na_df$Item[is.na(no_na_df$Item)] <- 'NA'
+no_na_df$Quantity[is.na(no_na_df$Quantity)] <- 'NA'
+no_na_df$`Total Spent`[is.na(no_na_df$`Total Spent`)] <- 'NA'
+no_na_df$`Payment Method`[is.na(no_na_df$`Payment Method`)] <- 'NA'
+no_na_df$Location[is.na(no_na_df$Location)] <- 'NA'
+
+tab_item = table(no_na_df$Item, useNA = "ifany")
+tab_quantity = table(no_na_df$Quantity, useNA = "ifany")
+tab_unit_price = table(no_na_df$`Price Per Unit`, useNA = "ifany")
+tab_total_spent = table(no_na_df$`Total Spent`, useNA = "ifany")
+tab_payment_method = table(no_na_df$`Payment Method`, useNA = "ifany")
+tab_location = table(no_na_df$Location, useNA = "ifany")
+tab_transaction_date = table(no_na_df$`Transaction Date`, useNA = "ifany")
+```
+
+## b. Determinar valores más frecuentes mediante representaciones gráficas
+```{r graficos}
+pie(
+  tab_item,
+  main = "Gráfico circular de items",
+  radius = 1,
+  labels = paste(names(tab_item), "\n", tab_item)
+)
+
+pie(
+  tab_location,
+  main = "Gráfico circular de ubicaciones",
+  radius = 1,
+  labels = paste(names(tab_location), "\n", tab_location)
+)
+
+pie(
+  tab_payment_method,
+  main = "Gráfico circular de métodos de pago",
+  radius = 1,
+  labels = paste(names(tab_payment_method), "\n", tab_payment_method)
+)
+
+pie(
+  tab_quantity,
+  main = "Gráfico circular de cantidades",
+  radius = 1,
+  labels = paste(names(tab_quantity), "\n", tab_quantity)
+)
+
+barplot(tab_item,
+        main = "Diagrama de barras de items",
+        ylab = "Frecuencia",
+        las = 2)
+
+barplot(tab_location,
+        main = "Diagrama de barras de ubicaciones",
+        ylab = "Frecuencia",
+        las = 2)
+
+barplot(tab_payment_method,
+        main = "Diagrama de barras de métodos de pago",
+        ylab = "Frecuencia",
+        las = 2)
+
+barplot(tab_quantity,
+        main = "Diagrama de barras de cantidades",
+        ylab = "Frecuencia",
+        las = 2)
+```
+
+## c. Contabilizar la cantidad de entradas que presentan valores nulos o cadenas ERROR/UNKNOWN para cada columna.
+
+```{r mostrar_frecuencia}
+item_counts_df <- as.data.frame(tab_item)
+colnames(item_counts_df) <- c("Item", "Frecuencia")
+item_counts_df_filtered <- item_counts_df %>% filter(Item %in% c("ERROR", "UNKNOWN", "NA") | is.na(Item))
+
+print(item_counts_df_filtered)
+
+quantity_counts_df <- as.data.frame(tab_quantity)
+colnames(quantity_counts_df) <- c("Cantidad", "Frecuencia")
+quantity_counts_df_filtered <- quantity_counts_df %>% filter(Cantidad %in% c("ERROR", "UNKNOWN", "NA") | is.na(Cantidad))
+
+print(quantity_counts_df_filtered)
+
+unit_price_counts_df <- as.data.frame(tab_unit_price)
+colnames(unit_price_counts_df) <- c("Precio por unidad", "Frecuencia")
+unit_price_counts_df_filtered <- unit_price_counts_df %>% filter(`Precio por unidad` %in% c("ERROR", "UNKNOWN", "NA") | is.na(`Precio por unidad`))
+
+print(unit_price_counts_df_filtered)
+
+total_spent_counts_df <- as.data.frame(tab_total_spent)
+colnames(total_spent_counts_df) <- c("Gasto total", "Frecuencia")
+total_spent_counts_df_filtered <- total_spent_counts_df %>% filter(`Gasto total` %in% c("ERROR", "UNKNOWN", "NA") | is.na(`Gasto total`))
+print(total_spent_counts_df_filtered)
+
+payment_method_counts_df <- as.data.frame(tab_payment_method)
+colnames(payment_method_counts_df) <- c("Método de pago", "Frecuencia")
+payment_method_counts_df_filtered <- payment_method_counts_df %>% filter(`Método de pago` %in% c("ERROR", "UNKNOWN", "NA") | is.na(`Método de pago`))
+
+print(payment_method_counts_df_filtered)
+
+location_counts_df <- as.data.frame(tab_location)
+colnames(location_counts_df) <- c("Posición", "Frecuencia")
+location_counts_df_filtered <- location_counts_df %>% filter(`Posición` %in% c("ERROR", "UNKNOWN", "NA") | is.na(`Posición`))
+
+print(location_counts_df_filtered)
+
+transaction_date_df <- as.data.frame(tab_transaction_date)
+colnames(transaction_date_df) <- c("Fecha de transacción", "Frecuencia")
+transaction_date_df_filtered <- transaction_date_df %>% filter(`Fecha de transacción` %in% c("ERROR", "UNKNOWN", "NA") | is.na(`Fecha de transacción`))
+
+print(transaction_date_df_filtered)
+```
+
+### 1. ¿Cuál es el Item (Coffee, Salad, Cake, etc.) más frecuente en la tabla?
+El item más frecuente es Juice
+
+### 2. ¿Cuál es la Quantity (cantidad de items pedidos) menos frecuente?
+La cantidad de items pedidos menos frecuente es 1, si no consideramos "ERROR", "UNKNOWN" y "NA"
+
+### 3. ¿Cuántas personas realizaron el pago con efectivo (cash)?
+2258 personas realizaron el pago en efectivo
+
+### 4. ¿Cuántos registros presentan UNKNOWN,NA o ERROR en la columna Location? Determine también la proporción que estos valores representan respecto al total de filas del dataset.
+```{r}
+total_count <- nrow(sales_df)
+
+location_error_unknown_count <- sum(sales_df$Location %in% c("ERROR", "UNKNOWN", "NA") | is.na(sales_df$Location))
+
+proporcion_location_error_unknown <- location_error_unknown_count / total_count
+
+cat("Cantidad de registros 'UNKNOWN', 'ERROR' o NA: ",
+    location_error_unknown_count,
+    '\n')
+cat(
+  "La proporción de valores 'ERROR', 'UNKNOWN' o 'NA' en la columna 'Location' es:",
+  proporcion_location_error_unknown,
+  '\n'
+)
+```
+
+
+### 5. Eliminando todos los valores no numéricos de la columna Price Per Unit, determine el promedio, la mediana y la desviación estándar.
+
+```{r cleaning_price_per_unit}
+unit_price_filtered <- as.data.frame(sales_df)
+
+unit_price_filtered$`Price Per Unit` <- suppressWarnings(as.numeric(unit_price_filtered$`Price Per Unit`))
+
+unit_price_filtered <- unit_price_filtered[!is.na(unit_price_filtered$`Price Per Unit`), ]
+
+n <- length(unit_price_filtered$`Price Per Unit`)
+Promedio = mean(unit_price_filtered$`Price Per Unit`)
+Mediana = median(unit_price_filtered$`Price Per Unit`)
+Desv_est = sd(unit_price_filtered$`Price Per Unit`)
+Descriptiva <- data.frame(Promedio, Mediana, Desv_est, n)
+
+print(Descriptiva)
+```
+
+# 4. Análisis de outliers y patrones temporales
+```{r outliers_no_numericos}
+barplot(tab_item,
+        main = "Diagrama de barras de items",
+        ylab = "Frecuencia",
+        las = 2)
+
+barplot(tab_location,
+        main = "Diagrama de barras de ubicaciones",
+        ylab = "Frecuencia",
+        las = 2)
+
+barplot(tab_payment_method,
+        main = "Diagrama de barras de métodos de pago",
+        ylab = "Frecuencia",
+        las = 2)
+
+barplot(tab_quantity, main = "Diagrama de barras de cantidades", ylab = "Frecuencia", las = 2)
+```
+
+```{r outliers_numericos}
+sales_df_num <- as.data.frame(sales_df)
+sales_df_num$`Price Per Unit` <- suppressWarnings(as.numeric(sales_df_num$`Price Per Unit`))
+sales_df_num$Quantity <- suppressWarnings(as.numeric(sales_df_num$Quantity))
+sales_df_num$`Total Spent` <- suppressWarnings(as.numeric(sales_df_num$`Total Spent`))
+
+
+boxplot(sales_df_num$`Price Per Unit`,
+        main = "Precios por unidad",
+        horizontal = TRUE)
+boxplot(sales_df_num$Quantity,
+        main = "Cantidad",
+        horizontal = TRUE)
+boxplot(sales_df_num$`Total Spent`,
+        main = "Gasto total",
+        horizontal = TRUE)
+```
+
+## a. Determine si existe algún outlier en alguna columna y justifique su respuesta.
+Utilizando los diagramas de cajas y bigotes, podemos observar que aparentement la columna "Total Spent" presenta valores atípicos o outliers. Para verificarlo, utilizaremos el método del rango intercuartílico.
+```{r outliers}
+total_spent_filtered <- as.data.frame(sales_df_num)
+total_spent_filtered <- total_spent_filtered[!is.na(total_spent_filtered$`Total Spent`), ]
+iqr <- IQR(total_spent_filtered$`Total Spent`)
+q1 <- quantile(total_spent_filtered$`Total Spent`, 0.25)
+q3 <- quantile(total_spent_filtered$`Total Spent`, 0.75)
+
+print(quantile(total_spent_filtered$`Total Spent`, probs = seq(0, 1, 0.25)))
+
+cat("Rango intercuartílico: ", iqr, "\n")
+
+cat(
+  "Si un valor de 'Total Spent' es menor que ",
+  q1 - 1.5 * (iqr),
+  " o mayor que ",
+  q3 + 1.5 * (iqr),
+  "se considera un outlier",
+  "\n"
+)
+```
+
+Por lo tanto, en el caso de 'Total Spent' tiene outliers mayores que el rango superior (mayores que 24), que se muestran en la siguiente tabla:
+```{r total_spent_outlier}
+total_spent_outlier <- as.data.frame(sales_df)
+
+total_spent_outlier$`Total Spent` <- suppressWarnings(as.numeric(total_spent_outlier$`Total Spent`))
+
+total_spent_outlier <- total_spent_outlier[total_spent_outlier$`Total Spent` > 24 &
+                                             !is.na(total_spent_outlier$`Total Spent`), ]
+head(total_spent_outlier)
+```
+## b. Conociendo que el 1 de enero de 2023 fue domingo, responda:
+```{r manejando_fechas}
+# Convertir columna a tipo fecha
+date_sales_df <- as.data.frame(sales_df)
+date_sales_df$`Transaction Date` <- as.Date(date_sales_df$`Transaction Date`, format = "%Y-%m-%d")
+
+str(date_sales_df)
+
+date_sales_df <- date_sales_df %>% mutate('transaction_weekday' = weekdays(date_sales_df$`Transaction Date`))
+date_sales_df <- date_sales_df %>% mutate('transaction_month' = month(
+  date_sales_df$`Transaction Date`,
+  label = TRUE,
+  abbr = FALSE
+))
+```
+```{r transacciones_por_dia}
+weekday_values = unique(date_sales_df$transaction_weekday)
+
+tab_weekday = table(date_sales_df$transaction_weekday, useNA = "ifany")
+
+pie(
+  tab_weekday,
+  main = "Gráfico circular de transacciones por día de la semana",
+  radius = 1,
+  labels = paste(names(tab_weekday), "\n", tab_weekday)
+)
+
+barplot(tab_weekday,
+        main = "Diagrama de barras de transacciones por días",
+        ylab = "Frecuencia",
+        las = 2)
+```
+
+### i. ¿Cuál es el día de la semana con menos transacciones?
+El día martes tiene menos transacciones con 1311  en total.
+
+### ii. ¿Cuál es el día de la semana con más transacciones?
+El día viernes tiene más transacciones con 1388 en total.
+
+### iii. ¿Cuántas transacciones se realizaron los viernes de ese año?
+```{r transacciones_2023}
+transacciones_viernes_2023 <- date_sales_df %>% filter(transaction_weekday == "Friday" &
+                                                    format(`Transaction Date`, "%Y") == "2023")
+
+cat(
+  "Los viernes del 2023 se realizaron: ",
+  nrow(transacciones_viernes_2023),
+  " transacciones\n"
+)
+```
+
+```{r transacciones_por_mes}
+month_values = unique(date_sales_df$transaction_month)
+
+tab_month = table(date_sales_df$transaction_month, useNA = "ifany")
+
+pie(
+  tab_month,
+  main = "Gráfico circular transacciones por mes",
+  radius = 1,
+  labels = paste(names(tab_month), "\n", tab_month)
+)
+
+barplot(tab_month,
+        main = "Diagrama de barras de transacciones por mes",
+        ylab = "Frecuencia",
+        las = 2)
+```
+## c. Identifique el mes con más transacciones y el mes con menos.
+El mes con mas transacciones es Marzo(838 transacciones) y el mes con menos es Febrero(727 transacciones)
+
+## d. Genere diagramas de barras ordenados cronológicamente que representen estos resultados, y determine si se observa una tendencia evidente.
+
+```{r diagrama_ordenado}
+sorted_df <- as.data.frame(date_sales_df)
+sorted_df$sorted_month <- format(sorted_df$`Transaction Date`, "%b")
+sorted_df$sorted_month <- factor(sorted_df$sorted_month, levels = month.abb)
+
+conteo_transacciones <- table(sorted_df$sorted_month)  # Contar transacciones por mes
+
+barplot(
+  conteo_transacciones,
+  col = "lightblue",
+  border = "black",
+  main = "Distribución de la Cantidad de Transacciones por Mes",
+  xlab = "Mes",
+  ylab = "Cantidad de Transacciones",
+  las = 2
+)
+```
+
+# 5. Completar y Corregir Datos
+## a. Completando Price Per Unit según el Item y el menu.
+
+Se cumple la propiedad: Quantity × Price Per Unit = Total Spent.
+Complete la columna Price Per Unit de tal manera que, en cada caso en que aparezca un NA, ERROR o UNKNOWN, se asigne el valor correspondiente al Item según el menú. Si el Item también es NA, ERROR o UNKNOWN, deje el valor como NA.
+
+```{r completar_datos_5_a}
+df_completo <- as.data.frame(sales_df)
+
+precios_menu <- data.frame(
+  Item = c(
+    "Cake",
+    "Juice",
+    "Coffee",
+    "Cookie",
+    "Salad",
+    "Sandwich",
+    "Smoothie",
+    "Tea"
+  ),
+  Precio_Unitario_Correcto = c(3, 3, 2, 1, 5, 4, 4, 1.5)
+)
+
+df_completo <- df_completo %>%
+  mutate(`Price Per Unit` = as.numeric(ifelse(
+    `Price Per Unit` %in% c("ERROR", "UNKNOWN", "NA"),
+    NA,
+    `Price Per Unit`
+  )))
+
+df_completo <- df_completo %>%
+  left_join(precios_menu, by = "Item") %>%
+  mutate(`Price Per Unit` = case_when(
+    is.na(`Price Per Unit`) ~ Precio_Unitario_Correcto,
+    TRUE ~ `Price Per Unit`
+  )) %>%
+  select(-Precio_Unitario_Correcto)
+```
+
+## b. Completando Quantity, Price Per Unit y Total Spent
+Complete las columnas Quantity, Price Per Unit y Total Spent en aquellos casos en que falte solamente una de estas tres variables, utilizando la relación entre ellas. En caso de imposibilidad de completar el valor, deje NA.
+```{r completar_datos_5_b}
+df_completo_v2 <- as.data.frame(df_completo)
+df_completo_v2 <- df_completo_v2 %>%
+  mutate(
+    Quantity = as.numeric(ifelse(
+      Quantity %in% c("ERROR", "UNKNOWN", "NA"), NA, Quantity
+    )),
+    `Price Per Unit` = as.numeric(ifelse(
+      `Price Per Unit` %in% c("ERROR", "UNKNOWN", "NA"),
+      NA,
+      `Price Per Unit`
+    )),
+    `Total Spent` = as.numeric(ifelse(
+      `Total Spent` %in% c("ERROR", "UNKNOWN", "NA"), NA, `Total Spent`
+    ))
+  ) %>%
+  mutate(
+    Quantity = ifelse(
+      is.na(Quantity) &
+        !is.na(`Price Per Unit`) &
+        !is.na(`Total Spent`),
+      `Total Spent` / `Price Per Unit`,
+      Quantity
+    ),
+    `Price Per Unit` = ifelse(
+      is.na(`Price Per Unit`) &
+        !is.na(Quantity) &
+        !is.na(`Total Spent`),
+      `Total Spent` / Quantity,
+      `Price Per Unit`
+    ),
+    `Total Spent` = ifelse(
+      is.na(`Total Spent`) &
+        !is.na(Quantity) &
+        !is.na(`Price Per Unit`),
+      `Price Per Unit` * Quantity,
+      `Total Spent`
+    )
+  )
+```
+
+## c. Completando la columna Item
+Complete la columna Item tomando como referencia el valor de Price Per Unit.En particular,si Price Per Unit es 3,se asume que se compró una Cake (y no un Juice); de igual forma, si es 4, se asume que se compró un Sandwich (y no un Smoothie).Si no es posible determinarlo, deje el valor como NA.
+```{r}
+reglas_precios_item <- data.frame(
+  Item = c("Cake", "Coffee", "Cookie", "Salad", "Smoothie"),
+  Precio_Unitario_Correcto = c(3.0, 2.0, 1.0, 5.0, 4.0)
+)
+
+df_completo_v3 <- as.data.frame(df_completo_v2)
+
+df_completo_v3 <- df_completo_v3 %>% mutate(Item = ifelse(
+  df_completo_v3$Item %in% c("ERROR", "UNKNOWN", "NA"),
+  NA,
+  df_completo_v3$Item
+))
+
+df_completo_v3 <- df_completo_v3 %>%
+  mutate(`Price Per Unit` = round(`Price Per Unit`, 2)) %>%
+  left_join(
+    reglas_precios_item %>% mutate(Precio_Unitario_Correcto = round(Precio_Unitario_Correcto, 2)),
+    by = c("Price Per Unit" = "Precio_Unitario_Correcto")
+  ) %>%
+  mutate(Item = coalesce(df_completo_v3$Item, Item.y)) %>%
+  select(-Item.y, -Item.x)
+```
+
+## d. Verificación
+
+Como verificación (“sanity check”), tras realizar los tres procesos de completado secuencial, se debe obtener:
+120 NA en la columna Item.
+6 NA en la columna Price Per Unit.
+23 NA en la columna Quantity.
+23 NA en la columna Total Spent.
+
+```{r}
+colSums(is.na(df_completo_v3))
+```
+
+
+## e. Rellenar columnas
+
+Rellene las siguientes columnas:Item,Price Per Unit,Quantity,Total Spent, Payment Method, Location y Transaction Date utilizando la moda (valor más frecuente, excluyendo NA, ERROR y UNKNOWN) de cada columna respectiva. Esto implica reemplazar no solo los NA, sino también los valores ERROR y UNKNOWN.
+
+```{r rellenar_columnas}
+df_a_rellenar <- as.data.frame(df_completo_v3)
+
+get_mode <- function(x) {
+  x <- as.character(x)
+  clean_x <- x[!x %in% c("NA", "ERROR", "UNKNOWN") & !is.na(x)]
+  if (length(clean_x) == 0)
+    return(NA)
+  ux <- unique(clean_x)
+  ux[which.max(tabulate(match(clean_x, ux)))]
+}
+
+modes <- lapply(df_a_rellenar, get_mode)
+
+df_limpio <- data.frame(
+  lapply(names(df_a_rellenar), function(col) {
+    x <- df_a_rellenar[[col]]
+    x[x %in% c("NA", "ERROR", "UNKNOWN") | is.na(x)] <- modes[[col]]
+    if (is.numeric(df_a_rellenar[[col]])) as.numeric(x) else x
+  }),
+  stringsAsFactors = FALSE
+)
+names(df_limpio) <- names(df_a_rellenar)
+
+colSums(is.na(df_limpio))
+
+head(df_limpio)
+```
+

@@ -1,0 +1,553 @@
+---
+title: "Análisis de datos móviles"
+author: "Roy Joseph Rimachi Costillas"
+date: "`r Sys.Date()`"
+output:
+html_document:
+toc: yes
+code_folding: show
+toc_float: yes
+df_print: paged
+theme: united
+code_download: true
+---
+
+# 0. Configuración general
+
+```{r configuracion_general}
+library(readr)
+library(dplyr)
+library(stringr)
+
+# indica desde dónde instalar paquetes
+options(repos = c(CRAN = "http://cran.rstudio.com"))
+
+# Seteo de directorio de trabajo
+setwd('/Users/roy/Documents/Material - Maestria/AID/TP-2')
+
+# Muestra directorio de trabajo
+getwd()
+options(digits = 4)
+```
+
+# 1. Carga del dataset
+
+```{r carga_dataset}
+library(readr)
+
+mobiles_df <- read_csv("mobiles_dataset.csv", show_col_types = FALSE)
+
+head(mobiles_df)
+```
+
+# 2. Limpieza y Estandarización de datos
+Analizar y estandarizar el formato de columnas numéricas:
+
+* Remover caracteres no numéricos.
+* Renombrar columnas especificando sus unidades.
+
+Aplicar lo anterior a las siguientes columnas: Screen Size, Battery Capacity, Back Camera, Front Camera, RAM, Mobile Weight y Launched Price (USA).
+
+```{r limpieza_y_estandarizacion}
+df_estandarizado <- as.data.frame(mobiles_df)
+columnas_a_limpiar <- c(
+  "Screen Size",
+  "Battery Capacity",
+  "Back Camera",
+  "Front Camera",
+  "RAM",
+  "Mobile Weight",
+  "Launched Price (USA)"
+)
+
+# Primero extraemos las unidades para cada columna
+unidades <- sapply(df_estandarizado[columnas_a_limpiar], function(x) {
+  primer_valor <- na.omit(x)[1]
+  if (is.na(primer_valor)) return("")
+  str_extract(primer_valor, "[a-zA-Z]+")
+})
+
+# Luego aplicamos la transformación
+df_estandarizado <- df_estandarizado %>%
+  mutate(across(
+    all_of(columnas_a_limpiar),
+    ~as.numeric(str_extract(., "[0-9.]+")),
+    .names = "{.col}_{unidades[.col]}"
+  ))
+
+head(df_estandarizado)
+```
+
+# 3. Calculo del tamaño de la muestra
+
+(Ejercicio sin dataset)
+
+Se cree que el brillo promedio de celulares es 500 nits, pero se quiere hacer un test estadístico como para confirmar lo que ya se cree.
+
+### a) Plantear las hipótesis H0 y H1
+
+- La hipotesis nula seria que el brillo promedio de celulares es igual a 500 nits: $$H_0: \mu = 500$$
+
+- La hipotesis alternativa seria que el brillo promedio de celulares no es 500 nits: $$H_1: \mu \neq 500$$
+
+### b) ¿La hipótesis alternativa es unilateral o bilateral?
+
+La hipotesis alternativa es bilateral.
+
+### c) Antes de calcular el tamaño muestral, indicar cuáles son los errores tipo I (α) y tipo II (β) de nuestro experimento, a partir de las siguientes condiciones:
+
+- **El error de tipo I ($\alpha$)**: Se rechaza la hipótesis nula ($H_0$) cuando es verdadera.
+- Si el experimento se repitiese muchas veces, la proporción de veces que se rechaza la hipótesis nula bajo la hipótesis nula sea igual al 1 %. Esto quiere decir que el error tipo I ($\alpha$) debe tomar el valor:
+
+$$\alpha = 0.01$$
+
+- **El error de tipo II ($\beta$)**: No se rechaza la hipótesis nula ($H_0$) cuando no es verdadera.
+- Se desea detectar diferencias de ±100 nits (o más) el 99% ($1 - \beta$) de las veces que exista una diferencia real $\delta$ tan grande.
+
+$$\beta = 0.01$$
+
+### d) Calcular el tamaño muestral
+
+```{r tamaño_muestral}
+alpha <- 0.01
+beta <- 0.01
+delta <- 100  # Diferencia a detectar (±100 nits)
+sigma <- 175 # desvío muestral
+
+# Valores críticos de la distribución normal
+z_alpha_2 <- qnorm(1 - alpha / 2)  # = qnorm(0.995)
+z_beta <- qnorm(1 - beta)       # = qnorm(0.99)
+
+n <- ((z_alpha_2 + z_beta) * sigma / delta)^2
+print(paste("valor calculado (sin redondear):", n))
+
+# Redondear hacia arriba (porque n debe ser entero)
+n <- ceiling(n)
+
+# Resultado
+print(paste("Tamaño muestral requerido (n):", n))
+```
+
+### e) Recalcular el tamaño muestral utilizando R.
+```{r re_calculo}
+library(pwr)
+d <- delta / sigma
+power <- 1 - beta
+
+resultado <- pwr.norm.test(d, NULL, alpha, power, "two.sided")
+
+n <- ceiling(resultado$n)
+
+# Si el resultado no es un número entero, debemos redondearlo hacia arriba:
+cat("Tamaño muestral requerido (n):", n, "\n")
+```
+
+# 4. Estadísticas descriptivas y visualizaciones
+
+## Estadísticas descriptivas
+
+```{r estadisticas}
+df_num <- select_if(df_estandarizado, is.numeric)
+
+cols <- setdiff(names(df_num), "Launched Year")
+
+
+medias <- sapply(df_num[cols], mean, na.rm = TRUE)
+medianas <- sapply(df_num[cols], median, na.rm = TRUE)
+minimos <- sapply(df_num[cols], min, na.rm = TRUE)
+maximos <- sapply(df_num[cols], max, na.rm = TRUE)
+desviaciones <- sapply(df_num[cols], sd, na.rm = TRUE)
+
+tabla_estadisticos <- data.frame(
+  Media = medias,
+  Mediana = medianas,
+  Minimo = minimos,
+  Maximo = maximos,
+  "Desviación estándar" = desviaciones
+)
+
+print(tabla_estadisticos)
+```
+```{r}
+calcular_limites_iqr <- function(df, col, multiplicador = 1.5) {
+  # Validaciones
+  if (!col %in% names(df)) {
+    stop(paste("La columna", col, "no existe en el dataframe"))
+  }
+
+  if (!is.numeric(df[[col]])) {
+    stop(paste("La columna", col, "no es numérica"))
+  }
+
+  # Cálculo de estadísticos robustos
+  stats <- quantile(df[[col]],
+                    probs = c(0.25, 0.75),
+                    na.rm = TRUE,
+                    names = FALSE)
+  iqr <- diff(stats)
+
+  # Cálculo de límites
+  limites <- c(
+    inferior = stats[1] - multiplicador * iqr,
+    superior = stats[2] + multiplicador * iqr
+  )
+
+  # Resultado como lista nombrada
+  return(
+    list(
+      columna = col,
+      q1 = stats[1],
+      q3 = stats[2],
+      iqr = iqr,
+      limite_inferior = limites["inferior"],
+      limite_superior = limites["superior"],
+      multiplicador = multiplicador
+    )
+  )
+}
+```
+
+```{r}
+library(purrr)
+library(dplyr)
+library(kableExtra)
+
+map_df(cols, ~{
+  res <- calcular_limites_iqr(df_num, .x)
+  data.frame(
+    Columna = res$columna,
+    Q1 = res$q1,
+    Q3 = res$q3,
+    IQR = res$iqr,
+    Límite_Inferior = res$limite_inferior,
+    Límite_Superior = res$limite_superior
+  )
+}) %>%
+  knitr::kable(row.names = FALSE) %>%
+  kable_styling(bootstrap_options = c("striped", "hover"))
+```
+
+- Exiten correlaciones entre el tamaño de la pantalla, la capacidad de las camaras frontal y posterior, con el precio.
+- La camara frontal y porterior tienen correlación. pero existen algunas excepciones.
+- La capacidad de la batería parece no ser muy relevante con respecto al precio.
+
+## Visualizaciones
+
+```{r visualizaciones}
+library(ggplot2)
+
+p1 <- ggplot(df_num, aes(x = `Screen Size_inches`)) +
+  geom_histogram(bins = 30, fill = "skyblue", color = "black", alpha = 0.7) +
+  labs(title = "Distribución de tamaño de pantalla", x = "Tamaño de pantalla (pulgadas)", y = "Frecuencia") +
+  theme_minimal()
+
+p2 <- ggplot(df_num, aes(x = `Launched Price (USA)_USD`)) +
+  geom_histogram(bins = 30, fill = "skyblue", color = "black", alpha = 0.7) +
+  labs(title = "Distribución de precios de lanzamiento en USA", x = "Precio de lanzamiento (USA)", y = "Frecuencia") +
+  theme_minimal()
+
+p3 <- ggplot(df_num, aes(x = `Battery Capacity_mAh`)) +
+  geom_histogram(bins = 30, fill = "skyblue", color = "black", alpha = 0.7) +
+  labs(title = "Histograma de capacidad de bateria en mAh", x = "Capacidad de bateria", y = "Frecuencia") +
+  theme_minimal()
+
+```
+
+
+```{r}
+print(p1)
+```
+
+- *El tamaño de pantalla se distribuye de forma **sesgada**, donde existe un pico en el valor aproximado de 6.2*
+
+```{r}
+print(p2)
+```
+
+- *Los precios de lanzamiento tienen una distribución **multimodal**, pero con una moda en 0 lo cual indica valores atípicos*
+
+```{r}
+print(p3)
+```
+
+- *Si omitimos los registros en 0, podríamos decir que la distribución de la capacidad de la bateria está **sesgada** con acumulaciones en los valores en el rango de 4500 mAh a 5000 mAh*
+- *Si no omitimos los registros en 0, podemos decir que la distribución de la capacidad de la bateria es **unimodal** con un pico en el valor 0*
+
+## Generar boxplots para detectar outliers
+
+```{r boxplots}
+library(ggplot2)
+
+bp1 <- ggplot(df_num, aes(y = `Screen Size_inches`)) +
+  geom_boxplot(fill = "lightblue") +
+  labs(title = "Boxplot de tamaño de pantalla", y = "Tamaño de pantalla (pulgadas)") +
+  theme_minimal()
+
+print(bp1)
+
+bp2 <- ggplot(df_num, aes(y = `Launched Price (USA)_USD`)) +
+  geom_boxplot(fill = "lightblue") +
+  labs(title = "Boxplot de precio de lanzamiento - USA", y = "Precio de lanzamiento (USD)") +
+  theme_minimal()
+
+print(bp2)
+
+bp3 <- ggplot(df_num, aes(y = `Battery Capacity_mAh`)) +
+  geom_boxplot(fill = "lightblue") +
+  labs(title = "Boxplot de capacidad de batería", y = "Capacidad de batería (mAh)") +
+  theme_minimal()
+
+print(bp3)
+```
+
+```{r sin_outliers}
+df_filtered <- df_estandarizado %>%
+  filter(`Launched Price (USA)_USD` <= 1089)
+
+ggplot(df_filtered, aes(y = `Launched Price (USA)_USD`)) +
+  geom_boxplot(fill = "lightblue") +
+  labs(title = "Boxplot de precio de lanzamiento - USA", y = "Precio de lanzamiento (USD)") +
+  theme_minimal()
+```
+
+# 5. Test de normalidad
+
+```{r test_normalidad}
+library(ggplot2)
+cols_normalidad <- c("Launched Price (USA)_USD", "Screen Size_inches")
+
+for (col in cols_normalidad) {
+  print(paste("Resultados para: ", col))
+  print(shapiro.test(df_estandarizado[[col]]))
+}
+
+
+ggplot(df_estandarizado, aes(sample = `Back Camera_MP`)) +
+  stat_qq(color = "blue") +
+  stat_qq_line(color = "red") +
+  labs(title = "Q-Q Plot de Precio de lanzamiento (USA)",
+       x = "Cuantiles teóricos", y = "Cuantiles muestrales") +
+  theme_minimal()
+
+ggplot(df_estandarizado, aes(sample = `Screen Size_inches`)) +
+  stat_qq(color = "blue") +
+  stat_qq_line(color = "red") +
+  labs(title = "Q-Q Plot de Tamaño de pantalla (USD)",
+       x = "Cuantiles teóricos", y = "Cuantiles muestrales") +
+  theme_minimal()
+```
+Los resultados de los p-valor de los atributos seleccionados son:
+
+* **Precio de lanzamiento (USA)**: p_valor = $2 \times 10^{-16}$.
+* **Tamaño de pantalla**: p_valor = $2 \times 10^{-16}$.
+
+Lo cual indica que ambos atributos no siguen una distribución normal
+
+# 6. Correlación y significancia
+
+```{r}
+ggplot(df_estandarizado, aes(x = `Front Camera_MP`, y = `Back Camera_MP`)) +
+  geom_point(color = "steelblue", size = 2) +
+  labs(
+    title = "Relación entre pixeles de Camara frontal y trasera",
+    x = "Capacidad de camara frontal (MP)",
+    y = "Capacidad de camara trasera (MP)"
+  ) +
+  theme_minimal()
+
+ggplot(df_estandarizado, aes(x = `Battery Capacity_mAh`, y = `Screen Size_inches`)) +
+  geom_point(color = "steelblue", size = 2) +
+  labs(
+    title = "Relación entre capacidad de batería y tamaño de pantalla",
+    x = "Capacidad de batería (mAh)",
+    y = "Tamaño de pantalla (pulgadas)"
+  ) +
+  theme_minimal()
+
+cor_1 <- cor.test(df_estandarizado$`Front Camera_MP`, df_estandarizado$`Back Camera_MP`, method = "pearson", use = "complete.obs")
+
+cat(
+  "Correlación: Camara frontal x Camara trasera\n",
+  " - valor de r: ", round(cor_1$estimate, 2), "\n",
+  " - p-valor es: ", cor_1$p.value, "\n",
+  " - Nivel de significancia es: ", 1 - attr(cor_1$conf.int, "conf.level"), "\n",
+  " - la fuerza de correlación es moderada"
+)
+
+cor_2 <- cor.test(df_estandarizado$`Battery Capacity_mAh`, df_estandarizado$`Screen Size_inches`, method = "pearson", use = "complete.obs")
+
+cat(
+  "Correlación: Capacidad de bateria x Tamaño de pantalla\n",
+  " - valor de r: ", round(cor_2$estimate, 2), "\n",
+  " - p-valor es: ", cor_2$p.value, "\n",
+  " - Nivel de significancia es: ", 1 - attr(cor_2$conf.int, "conf.level"), "\n",
+  " - la fuerza de correlación es muy débil"
+)
+```
+***Nota:** Parece que la correlación entre el tamaño de pantalla y la capacidad de la batería esta siendo afectada por los registros con valor 0*
+
+# 7. Test t para una muestra
+Test de hipótesis para la media del **tamaño de la pantalla**:
+
+* Hipótesis nula: $H_0$: $\mu \le 7$
+* Hipótesis alternativa: $H_1$: $\mu > 7$
+
+```{r}
+resultado_t_test <- t.test(
+  df_estandarizado$`Screen Size_inches`,
+  mu = 7,
+  alternativa = "greater",
+  conf.level = 0.95
+)
+
+cat(
+  "El valor de t es: ", resultado_t_test$statistic,
+  "El p-valor es: ", resultado_t_test$p.value,
+  "Es p-valor es menor que 0.05, por lo tanto no hay pruebas necesarias para rechazar la hipótesis nula"
+  , sep = "\n")
+```
+
+# 8. Test chi-cuadrado de independencia
+```{r}
+library(ggplot2)
+
+mediana_capacidad_bateria <- median(df_estandarizado$`Battery Capacity_mAh`)
+
+df_estandarizado$`High Battery` <- ifelse(df_estandarizado$`Battery Capacity_mAh` > mediana_capacidad_bateria,
+                                          "Alta",
+                                          "Baja")
+
+tabla_contingencia <- table(df_estandarizado$`High Battery`,
+                            df_estandarizado$`Company Name`)
+print(tabla_contingencia)
+
+# Realizar el test de chi-cuadrado de independencia
+test_independencia <- chisq.test(tabla_contingencia)
+print(test_independencia)
+
+
+ggplot(df_estandarizado, aes(x = `Company Name`, fill = `High Battery`)) +
+  geom_bar(position = "fill") +  # "fill" makes it proportional
+  labs(title = "Distribución de Preferencia por Género",
+       x = "Nombre de fabricante",
+       y = "Proporción",
+       fill = "Alta capacidad") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+# 9. Bootstrap para evaluar la incertidumbre del IQR
+
+## a) Calcular el IQR directamente sobre todos los datos disponibles en la columna Launched Price (USA).
+```{r}
+x <- df_estandarizado$`Launched Price (USA)_USD`
+
+iqr <- IQR(x)
+
+print(paste("Rango intercuartílico: ", iqr))
+```
+
+## b) Realizar un bootstrap no paramétrico para obtener una distribución de valores posibles del IQR. Hacer minimo 10000 sampleos.
+
+```{r}
+x <- df_estandarizado$`Launched Price (USA)_USD`
+set.seed(123)
+n_boot <- 10000
+
+iqr_bootstrap <- replicate(n_boot, {
+  muestra <- sample(x, size = length(x), replace = TRUE)
+  IQR(muestra, na.rm = TRUE)
+})
+
+summary(iqr_bootstrap)
+```
+
+## c) Calcular un intervalo de confianza del 95 % para el IQR utilizando los percentiles 2.5 y 97.5 de la distribución bootstrap obtenida.
+
+```{r}
+IC_IQR <- quantile(iqr_bootstrap, probs = c(0.025, 0.975))
+
+IC_IQR
+```
+
+## d) Graficar un histograma de la distribución bootstrap del IQR e indicar en el gráfico los extremos del intervalo de confianza
+
+```{r}
+hist(
+  iqr_bootstrap,
+  breaks = 50,
+  col = "skyblue",
+  border = "white",
+  main = "Distribución Bootstrap del IQR",
+  xlab = "IQR",
+  ylab = "Frecuencia"
+)
+
+abline(
+  v = IC_IQR[1],
+  col = "red",
+  lwd = 2,
+  lty = 2
+)
+abline(
+  v = IC_IQR[2],
+  col = "red",
+  lwd = 2,
+  lty = 2
+)
+
+legend(
+  "topright",
+  legend = c("IC 95%"),
+  col = "red",
+  lty = 2,
+  lwd = 2,
+  bty = "n"
+)
+```
+
+# 10. Distancias promedio
+
+Seleccionar estas 2 columnas del dataset: Back Camera_MP y Front Camera_MP y estandarizarlas en caso de que sigan en su escala original.
+
+```{r}
+df_estandarizado$`Back Camera_MP_std` <- scale(df_estandarizado$`Back Camera_MP`)
+df_estandarizado$`Front Camera_MP_std` <- scale(df_estandarizado$`Front Camera_MP`)
+```
+
+## a) Calcular la distancia promedio entre todas las filas para esas columnas usando la Distancia Euclídea.
+
+```{r}
+x <- df_estandarizado$`Back Camera_MP_std`
+y <- df_estandarizado$`Front Camera_MP_std`
+
+sqrt(sum((x - y)^2))
+```
+
+## b) Repertir el procedimiento para las combinaciones
+
+* Primero estandarizamos el atributo "Mobile Weight_g"
+
+```{r}
+df_estandarizado$`Mobile Weight_g_std` <- scale(df_estandarizado$`Mobile Weight_g`)
+```
+
+
+* Back Camera_MP y Mobile Weight_g.
+
+```{r}
+
+x <- df_estandarizado$`Back Camera_MP_std`
+y <- df_estandarizado$`Mobile Weight_g_std`
+
+sqrt(sum((x - y)^2))
+```
+
+* Front Camera_MP y Mobile Weight_g.
+
+```{r}
+x <- df_estandarizado$`Front Camera_MP_std`
+y <- df_estandarizado$`Mobile Weight_g_std`
+
+sqrt(sum((x - y)^2))
+```
+
