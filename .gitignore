@@ -258,3 +258,9 @@ $RECYCLE.BIN/
 
 # Windows shortcuts
 *.lnk
+
+# HTML files produced by R markdown knitting 
+*.html
+
+# HTML static files
+figure-html

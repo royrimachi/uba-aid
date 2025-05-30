@@ -16,29 +16,406 @@ knitr::opts_chunk$set(echo = TRUE)
 ```
 
 ```{r include = FALSE}
+library(tidyr)
 library(tidyverse)
 library(FactoMineR)
 library(factoextra)
+library(gmodels)
+
+# indica desde dónde instalar paquetes
+options(repos = c(CRAN = "http://cran.rstudio.com"))
+# Seteo de directorio de trabajo
+setwd("/Users/roy/Projects/Own/UBA-Master/AID/TPs/TP-4")
+# Muestra directorio de trabajo
+getwd()
+options(digits = 4)
 ```
 
 ## Lectura de datos y obtención de muestra
 ```{r}
+library(readr)
 set.seed(927)
 
-sample <- read_csv('obesidad.csv')
-sample <- sample %>% sample_n(500)
+data <- read_csv("obesidad.csv")
+sample <- data %>% sample_n(500)
 
-glimpse(sample)
+sample
 ```
 
-### 1. Seleccione dos variables categóricas ¿Hay dependencia entre las variables seleccionadas?
+## 1. Seleccione dos variables categóricas ¿Hay dependencia entre las variables seleccionadas?
 
 Para este caso seleccionaremos las variables categóricas:
+
+CAEC, CALC, MTRANS, NObeyesdad
 
 * CAEC: Que indica la frecuencia de consumo de alimentos entre comidas.
 * CALC: Que indica si el individuo ha calculado su ingesta calórica diaria.
 
+```{r}
+print(unique(sample$`CAEC`))
+print(unique(sample$`CALC`))
+```
 
-### 2. Realice un Análisis de Correspondencias Simple con las variables seleccionadas en el punto 1. Muestre el biplot e interpretar los resultados. ¿Qué indican las dimensiones principales? ¿Qué asociaciones se observan entre las categorías de las variables?
+Por lo tanto, nuestras hipótesis serían que:
 
-### 3. Realice un Análisis de Correspondencias Múltiple utilizando al menos 4 variables categóricas. Considere la opción de discretizar variables cuantitativas.¿Qué variables contribuyen más a las dimensiones principales? Mostrar el biplot e interpretar los resultados. Concluya.
+* $H_0$: Las variables son independientes.
+* $H_1$: Las variables no son independientes.
+
+```{r}
+## Creando tabla de contingencia
+tabla_de_contingencia <- table(sample$`CAEC`, sample$`CALC`)
+tabla_de_contingencia
+```
+
+### ¿Las variables seleccionadas cumplen los supuestos?
+
+* ¿Las frecuencias esperadas son mayores a 5?, y si no ¿son menores al 20%?
+```{r}
+porcentaje_frecuencias_bajas <- function(tabla_de_contingencia) {
+  frecuencias_esperadas <- chisq.test(
+    tabla_de_contingencia,
+    correct = TRUE
+  )$expected
+  bajas <- frecuencias_esperadas < 5
+  porcentaje <- mean(bajas) * 100
+
+  return(porcentaje)
+}
+
+porcentaje <- porcentaje_frecuencias_bajas(tabla_de_contingencia)
+
+cat("El porcentaje de frecuencias esperadas bajas es: ", porcentaje, "%\n")
+```
+
+Los supuestos no se cumplen, por lo tanto los resultados no son confiables. 
+
+```{r}
+chisq.test(tabla_de_contingencia)
+```
+
+El resultado obtenido del test tiene un $p-valor = 0.008$ que es menor a nuestro nivel de significancia de $\alpha=0.05$.
+
+Esto nos indica que debemos de rechazar nuestra hipótesis nula ($H_0$), por ende el consumo de alimentos entre comidas (`CAEC`) y el calculo de ingesta calórica diaria (`CALC`) no son independientes.
+
+### Análisis de Perfiles
+
+Adicionalmente, podemos analizar los perfiles fila y perfiles columna de las variables seleccionadas.
+
+#### Perfil fila
+
+```{r}
+CrossTable(as.matrix(tabla_de_contingencia),
+  prop.t = FALSE,
+  prop.r = FALSE,
+  prop.c = TRUE,
+  prop.chisq = FALSE
+)
+```
+
+Observemos los perfiles fila en comparación con el perfil fila medio.
+
+```{r}
+perfil_fila <- prop.table(as.matrix(tabla_de_contingencia), margin = 1)
+
+df <- as.data.frame.matrix(perfil_fila)
+df$fila <- rownames(perfil_fila)
+df_long <- pivot_longer(df, -fila, names_to = "columna", values_to = "proporcion")
+
+# Calcular perfil fila medio
+perfil_fila_medio <- colMeans(perfil_fila)
+perfil_fila_medio_df <- data.frame(
+  fila = "Promedio filas",
+  columna = names(perfil_fila_medio),
+  proporcion = as.numeric(perfil_fila_medio)
+)
+
+# Unir ambos
+df_plot <- bind_rows(df_long, perfil_fila_medio_df)
+
+# Graficar
+ggplot(df_plot, aes(x = columna, y = proporcion, group = fila)) +
+  # Líneas normales con color automático
+  geom_line(
+    data = subset(df_plot, fila != "Promedio filas"),
+    aes(color = fila),
+    linewidth = 0.5
+  ) +
+  # Línea negra y punteada para el promedio
+  geom_line(
+    data = subset(df_plot, fila == "Promedio filas"),
+    color = "black", linetype = "dashed", linewidth = 1.2
+  ) +
+  labs(
+    title = "Perfiles fila con perfil fila medio punteado",
+    x = " ",
+    y = "Frecuencia relativa",
+    color = "Fila"
+  ) +
+  theme_minimal()
+```
+
+*Nota:* los perfiles fila no son completamente homogéneos.
+
+#### Perfil columna
+
+```{r}
+CrossTable(as.matrix(tabla_de_contingencia),
+  prop.t = FALSE,
+  prop.r = FALSE,
+  prop.c = TRUE,
+  prop.chisq = FALSE
+)
+```
+
+Observemos los perfiles columna en comparación con el perfil columna medio.
+
+```{r}
+# Calcular perfiles columna
+perfil_columna <- prop.table(as.matrix(tabla_de_contingencia), margin = 2)
+
+df_col <- as.data.frame.matrix(perfil_columna)
+df_col$fila <- rownames(df_col)
+df_col_long <- pivot_longer(df_col, -fila, names_to = "columna", values_to = "proporcion")
+
+
+# Calcular perfil columna medio (promedio por fila)
+perfil_columna_medio <- rowMeans(perfil_columna)
+perfil_columna_medio_df <- data.frame(
+  columna = "Promedio columnas",
+  fila = names(perfil_columna_medio),
+  proporcion = as.numeric(perfil_columna_medio)
+)
+
+# Unir ambos
+df_plot_col <- bind_rows(df_col_long, perfil_columna_medio_df)
+
+ggplot(df_plot_col, aes(x = fila, y = proporcion, group = columna)) +
+  geom_line(
+    data = subset(df_plot_col, columna != "Promedio columnas"),
+    aes(color = columna),
+    linewidth = 0.5
+  ) +
+  geom_line(
+    data = subset(df_plot_col, columna == "Promedio columnas"),
+    color = "black", linetype = "dashed", linewidth = 1.2
+  ) +
+  labs(
+    title = "Perfiles columna con perfil columna medio punteado",
+    x = " ",
+    y = "Frecuencia relativa",
+    color = "Columna"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+*Nota:* los perfiles columna al igual que los perfiles fila, no son completamente homogéneos.
+
+## 2. Realice un Análisis de Correspondencias Simple con las variables seleccionadas en el punto 1. 
+
+### Muestre el biplot e interpretar los resultados. 
+
+```{r}
+sample_ca <- CA(tabla_de_contingencia, graph = FALSE)
+```
+
+```{r}
+# Distancia chi² de filas al perfil medio
+dist_filas <- rowSums(sample_ca$row$coord^2)
+
+# Distancia chi² de columnas al perfil medio
+dist_columnas <- rowSums(sample_ca$col$coord^2)
+
+# a data frame
+df_dist_filas <- data.frame(
+  Categoria = rownames(tabla_de_contingencia),
+  Distancia_Chi2 = dist_filas,
+  Tipo = "Fila"
+)
+
+df_dist_columnas <- data.frame(
+  Categoria = colnames(tabla_de_contingencia),
+  Distancia_Chi2 = dist_columnas,
+  Tipo = "Columna"
+)
+
+df_dists <- bind_rows(df_dist_filas, df_dist_columnas)
+
+# Gráfico
+ggplot(df_dists, aes(x = reorder(Categoria, Distancia_Chi2), y = Distancia_Chi2, fill = Tipo)) +
+  geom_col(show.legend = FALSE) +
+  facet_wrap(~Tipo, scales = "free") +
+  coord_flip() +
+  labs(
+    title = "Distancias chi² de filas y columnas",
+    x = "", y = "Distancia chi² al perfil medio"
+  ) +
+  theme_minimal()
+```
+
+
+### ¿Qué indican las dimensiones principales? ¿Qué asociaciones se observan entre las categorías de las variables?
+
+
+```{r}
+fviz_screeplot(sample_ca, addlabels = TRUE, ylim = c(0, 95)) + theme(axis.text.x = element_text(angle = 0)) + labs(title = "Scree plot", x = "Dimensión", y = "Contribución inercia explicada") + theme(panel.background = element_rect(fill = "grey95"))
+```
+
+Como resultado del análisis de correspondencia obtenemos dos dimensiones principales:
+
+* La primera dimensión explica el $90.7 %$ de la inercia total.
+* La segunda dimensión explica el $9.3 %$ de la inercia total.
+
+Recordemos que:
+
+* **CAEC:** Indica la frecuencia de consumo de alimentos entre comidas.
+  * Con respuestas registradas como: "a veces", "con frecuencia", "siempre" y "no"
+* **CALC:** Indica si el individuo ha calculado su ingesta calórica diaria. 
+  * Con respuestas registradas como: "a veces", "con frecuencia" y "no"
+
+```{r}
+fviz_ca_biplot(sample_ca) + theme(axis.text.x = element_text(angle = 0)) + labs(title = "Biplot de Análisis de Correspondencia CAEC x CALC") + theme(panel.background = element_rect(fill = "grey95"))
+```
+
+Del gráfico biplot podemos observar que:
+
+1. El cálculo **frecuente** de la ingesta calórica está positivamente asociado con un **mayor** consumo de alimentos entre comidas.
+
+2. El consumo **habitual** de alimentos entre comidas muestra una asociación positiva con la falta de registro de la ingesta calórica, indicando que quienes consumen refrigerios con frecuencia podrían ser menos propensos a llevar un control calórico detallado.
+
+3. La **ausencia** de consumo de alimentos entre comidas se asocia negativamente con el cálculo de la ingesta calórica diaria. Esto implica que las personas que evitan los refrigerios también podrían mostrar **menor interés** en monitorear su consumo calórico.
+
+4. Las frecuencias **intermedias** tanto en el cálculo calórico como en el consumo de refrigerios presentan una correlación positiva, aunque su contribución a la inercia total del modelo es mínima, lo que sugiere un impacto limitado en la relación global.
+
+Adicionalmente podríamos revisar que tan confiable son estas relaciones:
+
+```{r}
+fviz_ca_row(sample_ca,
+  repel = TRUE,
+  col.row = "cos2", # color de puntos
+  label = "all",
+  title = "Perfiles fila - Análisis de Correspondencias"
+)
+```
+
+*Nota:* El resultado tiene un único valor de correspondencia, lo que indicaría que las variables están bien representadas. Sim embargo, hay que recordar que los supuestos no se cumplieron, por lo tanto estos resultados no son confiables.
+
+## 3. Realice un Análisis de Correspondencias Múltiple utilizando al menos 4 variables categóricas. Considere la opción de discretizar variables cuantitativas.
+
+¿Que variables podríamos discretizar?
+
+Todos los atributos numéricos pueden ser discretizados y cada uno puede tener un rango diferente para ser discretizado. En este caso discretizaremos los siguientes atributos:
+
+1. La edad, usando la técnica de cuartiles para una distribución pareja.
+
+```{r}
+sample <- sample %>% mutate(
+  Age_Group = cut(Age,
+    breaks = quantile(sample$Age, probs = c(0, 0.25, 0.5, 0.75, 1)),
+    labels = c("0-20", "20-23", "23-26", "26+"),
+    include.lowest = TRUE
+  )
+)
+
+print(unique(sample$Age_Group))
+```
+
+2. La frecuencia de consumo de vegetables que tiene valores entre 1 y 3, donde se discretizara separando entre los niveles "alto", "medio" y "bajo".
+
+```{r}
+sample <- sample %>% mutate(
+  FCVC_Group = cut(FCVC,
+    breaks = c(1, 1.999, 2.999, Inf),
+    labels = c("low", "medium", "high"),
+    include.lowest = TRUE
+  )
+)
+
+print(unique(sample$FCVC_Group))
+```
+
+Creamos la matriz de Burt:
+```{r}
+library(anacor)
+
+df <- sample %>%
+  select(CAEC, CALC, Age_Group, FCVC_Group, NObeyesdad) %>%
+  mutate(across(everything(), ~ factor(.) %>% droplevels()))
+
+burt <- burtTable(as.data.frame(df))
+```
+
+```{r}
+burt2 <- as.table(as.matrix(burt))
+gplots::balloonplot((burt2), main = "Matriz de Burt de riesgo de obesidad", label = F, show.margins = F, dotcolor = "pink", text.size = 0.7, colsrt = 45, colmar = 2.5)
+```
+
+
+```{r}
+sample_mca <- MCA(df, graph = F)
+```
+
+```{r}
+fviz_screeplot(sample_mca, addlabels = TRUE)
+```
+
+*Nota: Al realizar el análisis de correspondencias multiples obtenemos un total de 16 dimensiones*
+
+Enfocándonos en las primeras dos dimensiones.
+
+```{r}
+fviz_contrib(sample_mca, choice = "var", axes = 1)
+```
+
+La primera dimensión tiene más contribución de las variables:
+
+* Obesidad tipo tres.
+* Consumo alto de vegetales.
+* Consumo medio de vegetales.
+* Personas con edad entre 23 a 26 años.
+* Personas con edad mayor a 26.
+* No calculo de ingesta calórica diaria.
+
+```{r}
+fviz_contrib(sample_mca, choice = "var", axes = 2)
+```
+
+La segunda dimensión tiene más contribución de las variables:
+
+* Consumo "con frecuencia" de alimentos entre comidas.
+* Peso insuficiente.
+* Personas con edad entre 16 a 20 años.
+* Obesidad tipo dos.
+* Personas con edad mayor a 26.
+* Peso normal.
+
+### ¿Qué variables contribuyen más a las dimensiones principales? Mostrar el biplot e interpretar los resultados. Concluya.
+
+```{r}
+fviz_mca_biplot(sample_mca, label = "var", repel = TRUE, col.ind = "gray", invisible = "quali")
+```
+
+```{r}
+fviz_mca_var(sample_mca, invisible = "quali", repel = TRUE, alpha.var = "cos2")
+```
+
+```{r}
+# Análisis de individuos
+fviz_mca_ind(sample_mca,
+  invisible = "quali",
+  col.ind = "cos2",
+  gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
+  rapel = TRUE,
+)
+```
+
+**Conclusión:**
+
+* Un peso insuficiente del individuo esta fuertemente relacionado con un consumo frecuente  de alimentos entre comidas, con una confiabilidad media.
+* Los individuos con edades entre 16 a 20 años están fuertemente relacionados con un peso adecuado, pero con confiabilidad baja.
+* Además podemos observar que las siguientes variables no parecen influir en las correspondencias:
+  * Edades entre 20 a 23 años.
+  * Sobrepeso nivel 1.
+  * El no consumo de alimentos entre comidas.
+  * Un alto consumo (siempre) de alimentos entre comidas.
+  * El calculo regular (a veces) de ingesta calórica.
