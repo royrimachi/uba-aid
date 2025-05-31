@@ -1,0 +1,1097 @@
+---
+title: "**Visualización de datos multivariados**"
+subtitle: "*Métodos gráficos para explorar relaciones complejas*"
+author: "Dr. Franco Marsico"
+date: "30 de mayo, 2025"
+#runtime: shiny
+output:
+  html_document:
+    theme: cosmo
+    highlight: tango
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+
+# indica desde dónde instalar paquetes
+options(repos = c(CRAN = "http://cran.rstudio.com"))
+
+paquetes_necesarios <- c(
+  "ggplot2", "plotly", "knitr", "shiny", "gridExtra",
+  "htmltools", "GGally", "corrplot", "car",
+  "VIM", "robustbase", "MASS", "dplyr",
+  "reshape2", "RColorBrewer", "scatterplot3d", "viridis"
+)
+paquetes_faltantes <- paquetes_necesarios[!(paquetes_necesarios %in% installed.packages()[, "Package"])]
+if (length(paquetes_faltantes) > 0) {
+  install.packages(paquetes_faltantes)
+}
+
+library(ggplot2)
+library(plotly)
+library(knitr)
+library(shiny)
+library(gridExtra)
+library(htmltools)
+library(GGally)
+library(corrplot)
+library(car)
+library(VIM)
+library(robustbase)
+library(MASS)
+library(dplyr)
+library(reshape2)
+library(RColorBrewer)
+library(scatterplot3d)
+library(viridis)
+
+htmltools::tags$style(HTML("
+  /* Estilos para los títulos principales */
+  h1.title {
+    color: #2E8B57;
+    font-size: 32px;
+    font-weight: bold;
+    text-align: center;
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid #2E8B57;
+  }
+
+  /* Estilos para los subtítulos */
+  h3.subtitle {
+    color: #4682B4;
+    font-size: 22px;
+    font-style: italic;
+    text-align: center;
+    margin-top: 0;
+  }
+
+  /* Estilos para el autor */
+  h4.author {
+    color: #666666;
+    font-size: 18px;
+    text-align: center;
+    margin-top: 20px;
+  }
+
+  /* Estilos para la fecha */
+  h4.date {
+    color: #666666;
+    font-size: 16px;
+    text-align: center;
+    font-style: italic;
+    margin-top: 0;
+  }
+
+  /* Estilos para títulos de secciones */
+  h1 {
+    color: #2C3E50;
+    font-size: 26px;
+    font-weight: bold;
+    margin-top: 30px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #ddd;
+  }
+
+  /* Estilos para subtítulos de secciones */
+  h2 {
+    color: #2E8B57;
+    font-size: 22px;
+    font-weight: bold;
+    margin-top: 25px;
+  }
+
+  /* Estilos para sub-subtítulos */
+  h3 {
+    color: #4682B4;
+    font-size: 20px;
+    font-weight: bold;
+    margin-top: 20px;
+  }
+
+  /* Estilo general del texto */
+  body {
+    font-family: Arial, Helvetica, sans-serif;
+    line-height: 1.6;
+    color: #333333;
+  }
+
+  /* Estilos para el índice de contenidos */
+  #TOC {
+    background-color: #f8f9fa;
+    border: 1px solid #eeeeee;
+    border-radius: 5px;
+    padding: 10px;
+  }
+
+  /* Estilos para el código */
+  pre {
+    background-color: #f6f8fa;
+    border: 1px solid #eeeeee;
+    border-radius: 4px;
+    padding: 12px;
+  }
+
+  /* Estilos para las tablas */
+  table {
+    width: 100%;
+    margin: 20px 0;
+    border-collapse: collapse;
+  }
+
+  th {
+    background-color: #2E8B57;
+    color: white;
+    font-weight: bold;
+    padding: 8px 12px;
+  }
+
+  td {
+    padding: 8px 12px;
+    border: 1px solid #dddddd;
+  }
+
+  tr:nth-child(even) {
+    background-color: #f8f9fa;
+  }
+
+  /* Estilos para los controles de Shiny */
+  .shiny-input-container {
+    margin-bottom: 15px;
+  }
+
+  /* Estilos para botones */
+  .btn-default, .btn-primary {
+    background-color: #2E8B57;
+    color: white;
+    border: none;
+  }
+
+  .btn-default:hover, .btn-primary:hover {
+    background-color: #228B22;
+  }
+"))
+
+theme_set(
+  theme_minimal() +
+    theme(
+      plot.title = element_text(face = "bold", color = "#2E8B57", size = 14),
+      plot.subtitle = element_text(color = "#4682B4", size = 12),
+      axis.title = element_text(face = "bold", color = "#333333"),
+      axis.text = element_text(color = "#333333"),
+      legend.title = element_text(face = "bold"),
+      panel.grid.major = element_line(color = "#eeeeee"),
+      panel.grid.minor = element_line(color = "#f5f5f5")
+    )
+)
+
+colores_documento <- c("#2E8B57", "#4682B4", "#2C3E50", "#D8B365", "#E88471", "#8C96C6")
+```
+
+# Introducción
+
+Un dato multivariado es aquel que incluye información de varias variables diferentes sobre una misma observación o unidad de estudio. Por ejemplo, medir múltiples aspectos como altura, peso, edad, presión arterial y nivel de colesterol en un grupo de personas genera datos multivariados. Representar estos datos de forma visual permite descubrir patrones, relaciones y agrupamientos que serían difíciles de detectar revisando cada variable por separado. Conceptos clave como correlación, agrupamiento (clustering) y detección de anomalías emergen claramente al visualizar estos datos en conjunto, facilitando interpretaciones más precisas y decisiones más informadas.
+
+## Objetivos de la visualización multivariada
+
+1. **Explorar patrones y estructuras** en conjuntos de datos complejos
+
+2. **Identificar grupos o clusters** naturales en los datos
+
+3. **Detectar valores atípicos** que podrían afectar el análisis
+
+4. **Visualizar relaciones** entre múltiples variables simultáneamente
+
+5. **Comunicar hallazgos** de manera clara y comprensible
+
+## Desafíos
+
+- **Limitaciones dimensionales**: Nuestros ojos y cerebro están adaptados para percibir en 2D y 3D
+
+- **Sobrecarga visual**: Demasiada información puede ser contraproducente (la mejor manera de esconder un árbol es en un bosque).
+
+- **Interpretación compleja**: Patrones multivariados pueden ser sutiles y difíciles de detectar
+
+# Caso 1: Análisis exploratorio con histogramas multivariados
+
+## El problema: Caracterización de vinos argentinos
+
+Un enólogo argentino recolectó datos fisicoquímicos de diferentes vinos de las regiones de Mendoza, San Juan y La Rioja. Necesita entender las características distintivas de cada región para optimizar sus procesos de producción y marketing.
+
+**Pregunta**: ¿Cómo podemos visualizar simultáneamente múltiples características químicas para identificar patrones regionales?
+
+Los histogramas multivariados tuvieron sus raíces en los trabajos estadísticos del siglo XIX, cuando científicos como **Francis Galton** empezaron a explorar distribuciones de múltiples características simultáneamente. Esta técnica evolucionó desde tablas numéricas simples hasta las representaciones gráficas sofisticadas que conocemos hoy.
+
+```{r datos-vinos}
+set.seed(123)
+n_vinos <- 150
+
+regiones <- rep(c("Mendoza", "San Juan", "La Rioja"), each = 50)
+
+alcohol <- c(
+  rnorm(50, mean = 13.2, sd = 0.8), # Mendoza
+  rnorm(50, mean = 14.1, sd = 0.9), # San Juan (más cálido, mayor alcohol)
+  rnorm(50, mean = 12.8, sd = 0.7) # La Rioja
+)
+
+acidez <- c(
+  rnorm(50, mean = 6.2, sd = 0.4), # Mendoza
+  rnorm(50, mean = 5.8, sd = 0.3), # San Juan (menos ácido)
+  rnorm(50, mean = 6.5, sd = 0.5) # La Rioja (más ácido)
+)
+
+azucar_residual <- c(
+  rnorm(50, mean = 2.1, sd = 0.6), # Mendoza
+  rnorm(50, mean = 1.8, sd = 0.4), # San Juan
+  rnorm(50, mean = 2.4, sd = 0.7) # La Rioja
+)
+
+taninos <- c(
+  rnorm(50, mean = 2.8, sd = 0.5), # Mendoza
+  rnorm(50, mean = 3.2, sd = 0.6), # San Juan (mayor concentración)
+  rnorm(50, mean = 2.5, sd = 0.4) # La Rioja
+)
+
+# Crear el dataframe
+datos_vinos <- data.frame(
+  Region = factor(regiones),
+  Alcohol = alcohol,
+  Acidez = acidez,
+  Azucar_Residual = azucar_residual,
+  Taninos = taninos
+)
+
+estadisticas_vinos <- datos_vinos %>%
+  group_by(Region) %>%
+  summarise(
+    n = n(),
+    Alcohol_media = round(mean(Alcohol), 2),
+    Acidez_media = round(mean(Acidez), 2),
+    Azucar_media = round(mean(Azucar_Residual), 2),
+    Taninos_media = round(mean(Taninos), 2),
+    .groups = "drop"
+  )
+
+kable(estadisticas_vinos,
+  caption = "Características promedio de vinos por región"
+)
+```
+
+## Histogramas multivariados: matriz de distribuciones
+
+Los histogramas multivariados nos permiten visualizar la distribución de cada variable por separado, pero organizados de manera que faciliten las comparaciones entre grupos.
+
+```{r histogramas-multivariados}
+datos_largo <- datos_vinos %>%
+  reshape2::melt(
+    id.vars = "Region",
+    variable.name = "Variable",
+    value.name = "Valor"
+  )
+
+ggplot(datos_largo, aes(x = Valor, fill = Region)) +
+  geom_histogram(alpha = 0.7, bins = 15, position = "identity") +
+  facet_wrap(~Variable, scales = "free", ncol = 2) +
+  scale_fill_manual(values = c(
+    "Mendoza" = "#D55E00",
+    "San Juan" = "#0173B2",
+    "La Rioja" = "#029E73"
+  )) +
+  labs(
+    title = "Distribución de características fisicoquímicas por región",
+    subtitle = "Histogramas superpuestos para comparación regional",
+    x = "Valor de la característica",
+    y = "Frecuencia"
+  ) +
+  theme_minimal() +
+  theme(strip.text = element_text(face = "bold"))
+```
+
+### Interpretación de los histogramas multivariados
+
+**¿Qué interpretamos?**
+
+- **Alcohol**: San Juan muestra valores consistentemente más altos, reflejando su clima más cálido
+
+- **Acidez**: La Rioja presenta mayor acidez, típico de regiones de altura
+
+- **Azúcar Residual**: Distribuciones similares con ligeras diferencias en las medias
+
+- **Taninos**: San Juan muestra mayor concentración, posiblemente por técnicas de vinificación específicas
+
+## Gráficos de densidad para mejor comparación
+
+```{r histogramas-densidad}
+ggplot(datos_largo, aes(x = Valor, fill = Region)) +
+  geom_density(alpha = 0.6) + # Kernel gaussiano, default
+  facet_wrap(~Variable, scales = "free", ncol = 2) +
+  scale_fill_manual(values = c(
+    "Mendoza" = "#D55E00",
+    "San Juan" = "#0173B2",
+    "La Rioja" = "#029E73"
+  )) +
+  labs(
+    title = "Curvas de densidad de características fisicoquímicas",
+    subtitle = "Comparación suavizada entre regiones",
+    x = "Valor de la característica",
+    y = "Densidad"
+  ) +
+  theme_minimal() +
+  theme(strip.text = element_text(face = "bold"))
+```
+
+**Ventajas**:
+
+- Mejor comparación visual entre grupos
+
+- Menos sensibles al número de bins
+
+- Revelan la forma de las distribuciones más claramente
+
+# Caso 2: Relaciones bivariadas con diagramas de dispersión matriciales
+
+## El problema: Análisis del rendimiento estudiantil
+
+Una universidad argentina quiere entender las relaciones entre diferentes aspectos del rendimiento académico de sus estudiantes de ingeniería para mejorar sus programas de apoyo estudiantil.
+
+**Pregunta**: ¿Cómo se relacionan entre sí las diferentes medidas de rendimiento académico?
+
+
+```{r datos-estudiantes}
+set.seed(456)
+n_estudiantes <- 120
+
+sigma <- matrix(c(
+  1.0, 0.7, 0.6, 0.5, 0.4,
+  0.7, 1.0, 0.8, 0.6, 0.3,
+  0.6, 0.8, 1.0, 0.7, 0.5,
+  0.5, 0.6, 0.7, 1.0, 0.6,
+  0.4, 0.3, 0.5, 0.6, 1.0
+), nrow = 5)
+
+datos_raw <- MASS::mvrnorm(
+  n = n_estudiantes,
+  mu = c(7.5, 7.2, 7.8, 75, 8.2),
+  Sigma = sigma
+)
+
+datos_estudiantes <- data.frame(
+  Matematicas = pmax(1, pmin(10, datos_raw[, 1])),
+  Fisica = pmax(1, pmin(10, datos_raw[, 2])),
+  Programacion = pmax(1, pmin(10, datos_raw[, 3])),
+  Asistencia = pmax(40, pmin(100, datos_raw[, 4])),
+  Promedio_General = pmax(1, pmin(10, datos_raw[, 5]))
+)
+
+datos_estudiantes$Año <- factor(sample(c("2do", "3ro", "4to"),
+  n_estudiantes,
+  replace = TRUE
+))
+
+head(datos_estudiantes) %>% kable(
+  digits = 2,
+  caption = "Primeras observaciones del rendimiento estudiantil"
+)
+```
+
+## Matriz de diagramas de dispersión
+
+La matriz de dispersión es una herramienta fundamental para explorar relaciones entre múltiples variables continuas simultáneamente.
+
+```{r matriz-dispersion}
+GGally::ggpairs(datos_estudiantes[, 1:5],
+  title = "Matriz de correlación - Rendimiento Estudiantil",
+  upper = list(continuous = wrap("cor", size = 4)),
+  lower = list(continuous = wrap("points", alpha = 0.6, size = 0.8)),
+  diag = list(continuous = wrap("densityDiag", alpha = 0.7))
+) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+### Análisis de la matriz de dispersión
+
+En la diagonal tenemos el gráfico de densidad (gaussiana), en el triángulo inferior la dispersión, en el superior la correlación de pearson.
+
+- *: valor p < 0.05 
+
+- **: valor p < 0.01 
+
+- ***: valor p < 0.001 
+
+Recuerden que igualmente significancia no es relevancia. 
+
+**¿Qué patrones identificamos?**
+
+- **Correlaciones fuertes**: Matemáticas-Física (r ≈ 0.67), Física-Programación (r ≈ 0.79)
+
+- **Correlaciones moderadas**: Variables académicas con promedio general
+
+- **Asistencia**: Correlación positiva pero más débil con rendimiento académico
+
+- **Distribuciones**: La mayoría de las variables muestran distribuciones aproximadamente normales
+
+## Matriz de dispersión con grupos
+
+```{r matriz-dispersion-grupos}
+GGally::ggpairs(datos_estudiantes,
+  columns = 1:5,
+  aes(color = Año, alpha = 0.7),
+  title = "Rendimiento Estudiantil por Año Académico",
+  upper = list(continuous = wrap("cor", size = 3)),
+  lower = list(continuous = wrap("points", size = 0.8)),
+  diag = list(continuous = wrap("densityDiag"))
+) +
+  scale_color_manual(values = c(
+    "2do" = "#D55E00",
+    "3ro" = "#0173B2",
+    "4to" = "#029E73"
+  )) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+
+- Los estudiantes de años superiores tienden a mostrar mejor rendimiento
+
+- Las correlaciones se mantienen consistentes entre años
+
+- Existe mayor dispersión en estudiantes de 2do año
+
+# Caso 3: Representaciones iconográficas - Diagramas de estrellas
+
+## El problema: Perfiles nutricionales de alimentos
+
+Un nutricionista deportivo necesita comparar los perfiles nutricionales de diferentes alimentos para diseñar dietas personalizadas
+
+**Pregunta**: ¿Cómo podemos visualizar y comparar múltiples componentes nutricionales simultáneamente de manera intuitiva?
+
+Los diagramas de estrellas (star plots) se desarrollaron como una extensión natural de los gráficos radiales, inspirados en las representaciones navales de brújulas y mapas estelares. 
+
+```{r datos-alimentos}
+alimentos <- c(
+  "Asado", "Empanada", "Locro", "Milanesa", "Choripán",
+  "Humita", "Provoleta", "Matambre", "Quinoa", "Lentejas"
+)
+
+datos_nutricion <- data.frame(
+  Alimento = alimentos,
+  Proteinas = c(26, 8, 12, 25, 15, 4, 25, 28, 14, 9), # gramos
+  Carbohidratos = c(0, 25, 35, 15, 20, 20, 1, 2, 64, 20), # gramos
+  Grasas = c(20, 12, 8, 18, 25, 8, 20, 15, 6, 1), # gramos
+  Fibra = c(0, 2, 8, 1, 2, 3, 0, 0, 7, 8), # gramos
+  Calorias = c(280, 245, 250, 290, 320, 150, 280, 250, 368, 116), # kcal
+  Sodio = c(65, 380, 650, 420, 800, 200, 400, 85, 5, 2) # mg
+)
+
+datos_norm <- datos_nutricion
+datos_norm[, 2:7] <- scale(datos_nutricion[, 2:7],
+  center = FALSE,
+  scale = apply(datos_nutricion[, 2:7], 2, max)
+)
+
+kable(datos_nutricion,
+  digits = 1,
+  caption = "Perfil nutricional de alimentos argentinos (por 100g)"
+)
+```
+
+## Diagramas de estrellas (Star plots)
+
+Los diagramas de estrellas representan cada observación como una estrella donde cada rayo corresponde a una variable. La longitud del rayo es proporcional al valor de la variable.
+
+```{r diagrama-estrellas}
+colores_estrellas <- c(
+  "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
+  "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf"
+)
+
+stars(datos_norm[, 2:7],
+  labels = datos_nutricion$Alimento,
+  key.loc = c(15, 2),
+  main = "Perfiles Nutricionales - Diagramas de Estrellas",
+  col.stars = colores_estrellas,
+  cex = 0.8
+)
+```
+
+### Interpretación de los diagramas de estrellas
+
+**¿Qué identificamos?**
+
+- **Asado y Matambre**: Altos en proteínas, bajos en carbohidratos (estrellas alargadas en proteínas)
+
+- **Quinoa**: Perfil balanceado con alta fibra y carbohidratos (estrella más simétrica)
+
+- **Choripán**: Alto contenido de grasas y sodio (rayos largos en estas dimensiones)
+
+- **Humita y Lentejas**: Perfiles más "saludables" con menor contenido calórico (estrellas más pequeñas en calorías)
+
+## Incorporando el radar chart
+
+```{r radar-chart}
+library(fmsb)
+
+alimentos_sel <- c("Asado", "Quinoa", "Locro", "Choripán")
+datos_sel <- datos_norm[datos_norm$Alimento %in% alimentos_sel, 2:7]
+rownames(datos_sel) <- alimentos_sel
+
+datos_radar <- rbind(rep(1, ncol(datos_sel)), rep(0, ncol(datos_sel)), datos_sel)
+
+radarchart(datos_radar,
+  axistype = 1,
+  pcol = c("#D55E00", "#0173B2", "#029E73", "#CC79A7"),
+  pfcol = c("#D55E0040", "#0173B240", "#029E7340", "#CC79A740"),
+  plwd = 2,
+  title = "Comparación de Perfiles Nutricionales",
+  cglcol = "grey",
+  cglty = 1,
+  axislabcol = "grey",
+  caxislabels = seq(0, 1, 0.25)
+)
+
+legend("topright",
+  legend = rownames(datos_sel),
+  col = c("#D55E00", "#0173B2", "#029E73", "#CC79A7"),
+  lty = 1, lwd = 2, cex = 0.8
+)
+```
+
+**Ventajas de los diagramas de estrellas**:
+
+- Comparación visual rápida de perfiles multivariados
+
+- Identificación inmediata de fortalezas y debilidades
+
+- Útil para clustering visual de observaciones similares
+
+# Caso 4: Curvas de Andrews - Transformación funcional
+
+## El problema: Análisis de patrones temporales de consumo energético
+
+Una empresa eléctrica argentina necesita analizar los patrones de consumo energético de diferentes tipos de clientes (residencial, comercial, industrial) a lo largo del día para optimizar la generación y distribución.
+
+**Pregunta**: ¿Cómo podemos visualizar y comparar patrones multivariados de consumo que permitan identificar similitudes y diferencias entre tipos de clientes?
+
+Las curvas de Andrews, desarrolladas por **David Andrews en 1972**, representan se basan en la transformación de datos multivariados en funciones continuas usando series de Fourier.
+
+```{r datos-energia}
+set.seed(101112)
+n_clientes <- 60
+tipos_cliente <- rep(c("Residencial", "Comercial", "Industrial"), each = 20)
+
+horas <- 0:23
+
+patron_residencial <- c(
+  0.3, 0.2, 0.2, 0.2, 0.2, 0.3, 0.5, 0.7, 0.6, 0.4,
+  0.4, 0.5, 0.6, 0.5, 0.4, 0.4, 0.5, 0.8, 1.0, 0.9,
+  0.8, 0.7, 0.5, 0.4
+)
+
+patron_comercial <- c(
+  0.2, 0.1, 0.1, 0.1, 0.1, 0.2, 0.4, 0.6, 0.8, 1.0,
+  1.0, 1.0, 0.9, 1.0, 1.0, 1.0, 0.9, 0.8, 0.6, 0.4,
+  0.3, 0.2, 0.2, 0.2
+)
+
+patron_industrial <- c(
+  0.8, 0.8, 0.8, 0.7, 0.7, 0.8, 0.9, 1.0, 1.0, 1.0,
+  1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.9, 0.9,
+  0.9, 0.8, 0.8, 0.8
+)
+
+consumo_energia <- matrix(nrow = n_clientes, ncol = 24)
+
+for (i in 1:20) {
+  consumo_energia[i, ] <- patron_residencial + rnorm(24, 0, 0.1)
+}
+for (i in 21:40) {
+  consumo_energia[i, ] <- patron_comercial + rnorm(24, 0, 0.1)
+}
+for (i in 41:60) {
+  consumo_energia[i, ] <- patron_industrial + rnorm(24, 0, 0.1)
+}
+
+consumo_energia[consumo_energia < 0] <- 0
+
+colnames(consumo_energia) <- paste0("Hora_", sprintf("%02d", 0:23))
+datos_energia <- data.frame(
+  Cliente_ID = 1:n_clientes,
+  Tipo = factor(tipos_cliente),
+  consumo_energia
+)
+
+resumen_energia <- datos_energia %>%
+  mutate(Promedio_Diario = rowMeans(select(., starts_with("Hora_")))) %>%
+  group_by(Tipo) %>%
+  summarise(
+    n = n(),
+    Consumo_Medio_Diario = round(mean(Promedio_Diario), 3),
+    .groups = "drop"
+  )
+
+kable(head(datos_energia), caption = "Resumen de patrones de consumo energético")
+```
+
+
+```{r}
+kable(head(resumen_energia), caption = "Resumen de patrones de consumo energético")
+```
+
+Miremos los datos de forma simple:
+
+```{r}
+library(tidyverse)
+
+datos_largos <- datos_energia %>%
+  pivot_longer(
+    cols = starts_with("Hora_"),
+    names_to = "Hora",
+    names_prefix = "Hora_",
+    values_to = "Consumo"
+  ) %>%
+  mutate(Hora = as.numeric(Hora))
+
+promedios <- datos_largos %>%
+  group_by(Tipo, Hora) %>%
+  summarise(Consumo_Promedio = mean(Consumo), .groups = "drop")
+
+ggplot() +
+  geom_line(
+    data = datos_largos,
+    aes(x = Hora, y = Consumo, group = Cliente_ID, color = Tipo),
+    alpha = 0.4, size = 0.5
+  ) +
+  scale_color_manual(values = c(
+    "Residencial" = "#D55E00",
+    "Comercial" = "#0173B2",
+    "Industrial" = "#029E73"
+  )) +
+  labs(
+    title = "Consumo energético por hora",
+    subtitle = "Líneas finas: clientes individuales · Líneas gruesas: promedio por tipo",
+    x = "Hora del día",
+    y = "Consumo energético (kWh)",
+    color = "Tipo de Cliente"
+  ) +
+  theme_minimal()
+```
+
+
+
+## Curvas de Andrews
+
+Las curvas de Andrews transforman observaciones multivariadas en funciones continuas usando series de Fourier. Cada observación se convierte en una curva suave que preserva las relaciones entre variables.
+
+**Fórmula de transformación**:
+
+$$f(t) = \frac{x_1}{\sqrt{2}} + x_2\sin(t) + x_3\cos(t) + x_4\sin(2t) + x_5\cos(2t) + ...$$
+
+```{r curvas-andrews}
+crear_andrews <- function(datos, grupos = NULL) {
+  n <- nrow(datos)
+  p <- ncol(datos)
+  t_vals <- seq(-pi, pi, length.out = 200)
+  curvas <- matrix(nrow = n, ncol = length(t_vals))
+
+  for (i in 1:n) {
+    x <- as.numeric(datos[i, ])
+    curva <- rep(x[1] / sqrt(2), length(t_vals))
+
+    for (j in 2:p) {
+      if (j %% 2 == 0) {
+        k <- j %/% 2
+        curva <- curva + x[j] * sin(k * t_vals)
+      } else {
+        k <- (j + 1) %/% 2
+        curva <- curva + x[j] * cos(k * t_vals)
+      }
+    }
+    curvas[i, ] <- curva
+  }
+
+  df_curvas <- data.frame(
+    t = rep(t_vals, n),
+    Curva = as.vector(t(curvas)),
+    ID = rep(1:n, each = length(t_vals))
+  )
+
+  if (!is.null(grupos)) {
+    df_curvas$Grupo <- rep(grupos, each = length(t_vals))
+  }
+
+  return(df_curvas)
+}
+
+curvas_energia <- crear_andrews(datos_energia[, 3:26], grupos = datos_energia$Tipo)
+
+curvas_promedio <- curvas_energia %>%
+  group_by(t, Grupo) %>%
+  summarise(Curva_Promedio = mean(Curva), .groups = "drop")
+
+ggplot() +
+  geom_line(
+    data = curvas_energia,
+    aes(x = t, y = Curva, group = ID, color = Grupo),
+    alpha = 0.4, size = 0.5
+  ) +
+  scale_color_manual(values = c(
+    "Residencial" = "#D55E00",
+    "Comercial" = "#0173B2",
+    "Industrial" = "#029E73"
+  )) +
+  labs(
+    title = "Curvas de Andrews - Comparación combinada",
+    subtitle = "Líneas finas: clientes individuales · Líneas gruesas: promedio por tipo",
+    x = "Parámetro t",
+    y = "Valor de la curva",
+    color = "Tipo de Cliente"
+  ) +
+  theme_minimal()
+```
+
+Las curvas de Andrews permiten comparar patrones generales de consumo entre clientes incluso cuando los picos ocurren en diferentes horarios. A diferencia de un gráfico de líneas tradicional, que muestra claramente en qué momento del día se consume más, las curvas de Andrews no conservan la relación directa con las horas reales, pero comprimen toda la información en una única curva suave que facilita identificar grupos de clientes con comportamientos similares. Son especialmente útiles cuando hay muchos datos y se busca comparar formas generales de consumo, no valores puntuales.
+
+### Interpretación de las curvas de Andrews
+
+**¿Qué revelan las curvas?**
+
+- **Clustering natural**: Curvas del mismo tipo de cliente tienden a agruparse
+
+- **Residencial**: Curvas con patrones más variables, reflejando diferentes estilos de vida
+
+- **Comercial**: Curvas más consistentes con patrones de horario laboral
+
+- **Industrial**: Curvas más estables, reflejando operación continua
+
+
+**Ventajas de las curvas de Andrews**:
+
+- Preservan información sobre distancias entre observaciones
+
+- Facilitan la identificación de clusters
+
+- Proporcionan una representación continua y suave
+
+- Útiles para detectar observaciones atípicas
+
+# Caso 5: Detección de valores atípicos multivariantes
+
+Cuando hablamos de valores atípicos multivariantes aparecen restricciones impuestas entre las variables, que hacen que su detección deba ser multivariada. Por ejemplo, si estamos analizando edades de inviduos de una población, no hay nada extraño en encontrarnos con un niño/a de 3 años. 
+
+Si, por otro lado, estamos analizando cantidad de hijos por individuos, tampoco hay nada que nos llame la atención si alguien tiene 4 hijos. En cambio, si sabemos que el individuo de 3 años registra 4 hijos, muy seguramente sospechemos, y revisemos dato. 
+
+Con 2 o 3 variables aún podemos realizar gráficos que visualmente nos permitan encontrar las anomalías. A medida que incrementamos la cantidad de dimensiones esto se vuelve más difícil y debemos acudir a otras metodologías.
+
+## El problema: Control de calidad en producción automotriz
+
+Una planta automotriz argentina necesita implementar un sistema de control de calidad que identifique piezas defectuosas considerando múltiples mediciones simultáneamente. Por ejemplo: (i) Dimensión_A, largo de la pieza (en cm), (ii) Dimensión_B, diámetro de un eje, (iii) Dimensión_C, grosor de una pared y (iv) Dimensión_D, peso o densidad.
+
+**Pregunta**: ¿Cómo podemos detectar piezas que son atípicas en el espacio multivariado, incluso cuando cada medición individual podría parecer normal?
+
+La detección de valores atípicos multivariados tuvo sus raíces en los trabajos de **Prasanta Chandra Mahalanobis** en 1936, quien desarrolló la distancia que lleva su nombre. 
+
+```{r datos-calidad}
+set.seed(131415)
+n_piezas <- 200
+
+Sigma <- matrix(c(
+  1.0, 0.6, 0.4, 0.3,
+  0.6, 1.0, 0.5, 0.4,
+  0.4, 0.5, 1.0, 0.6,
+  0.3, 0.4, 0.6, 1.0
+), nrow = 4)
+
+piezas_normales <- MASS::mvrnorm(
+  n = 180,
+  mu = c(10.0, 5.0, 2.5, 1.0),
+  Sigma = Sigma
+)
+
+piezas_atip1 <- MASS::mvrnorm(
+  n = 8,
+  mu = c(13.0, 5.0, 2.5, 1.0),
+  Sigma = Sigma
+)
+
+piezas_atip2 <- MASS::mvrnorm(
+  n = 7,
+  mu = c(10.0, 5.0, 2.5, 1.0),
+  Sigma = 0.1 * Sigma
+)
+
+piezas_atip3 <- MASS::mvrnorm(
+  n = 5,
+  mu = c(8.5, 7.0, 3.5, 0.5),
+  Sigma = Sigma
+)
+
+todas_piezas <- rbind(piezas_normales, piezas_atip1, piezas_atip2, piezas_atip3)
+
+etiquetas <- c(
+  rep("Normal", 180),
+  rep("Atípica_Tipo1", 8),
+  rep("Atípica_Tipo2", 7),
+  rep("Atípica_Tipo3", 5)
+)
+
+datos_calidad <- data.frame(
+  Pieza_ID = 1:n_piezas,
+  Dimension_A = todas_piezas[, 1],
+  Dimension_B = todas_piezas[, 2],
+  Dimension_C = todas_piezas[, 3],
+  Dimension_D = todas_piezas[, 4],
+  Tipo_Real = factor(etiquetas)
+)
+
+summary(datos_calidad[, 2:5]) %>% kable(
+  digits = 3,
+  caption = "Estadísticas descriptivas de las mediciones"
+)
+```
+
+## Análisis univariado vs multivariado de atípicos
+
+Primero veamos cómo se ven los datos en análisis univariado:
+
+```{r analisis-univariado}
+datos_largo_cal <- datos_calidad %>%
+  reshape2::melt(
+    id.vars = c("Pieza_ID", "Tipo_Real"),
+    variable.name = "Dimension",
+    value.name = "Medicion"
+  )
+
+ggplot(datos_largo_cal, aes(x = Dimension, y = Medicion)) +
+  geom_boxplot(alpha = 0.7, fill = "lightblue") +
+  geom_point(aes(color = Tipo_Real),
+    alpha = 0.7,
+    position = position_jitter(width = 0.2)
+  ) +
+  scale_color_manual(values = c(
+    "Normal" = "#0173B2",
+    "Atípica_Tipo1" = "#D55E00",
+    "Atípica_Tipo2" = "#029E73",
+    "Atípica_Tipo3" = "#CC79A7"
+  )) +
+  labs(
+    title = "Análisis Univariado - Detección de Atípicos",
+    subtitle = "Muchos atípicos multivariados no son detectables univariadamente",
+    y = "Valor de medición",
+    color = "Tipo de Pieza"
+  ) +
+  theme_minimal()
+```
+
+**Observación importante**: Muchas piezas atípicas no se detectan en el análisis univariado porque sus valores individuales están dentro de rangos normales.
+
+## Distancia de Mahalanobis
+
+La distancia de Mahalanobis mide qué tan lejos está una observación del centro de la distribución, considerando la correlación entre variables.
+
+**Fórmula**:
+
+$$D^2 = (x - \mu)^T \Sigma^{-1} (x - \mu)$$
+
+Donde:
+- $x$ es el vector de observación
+
+- $\mu$ es el vector de medias
+
+- $\Sigma$ es la matriz de covarianza
+
+
+```{r distancia-mahalanobis}
+mediciones <- as.matrix(datos_calidad[, 2:5])
+
+mu_est <- colMeans(mediciones[1:180, ]) # Solo piezas normales
+Sigma_est <- cov(mediciones[1:180, ])
+
+dist_mahal <- mahalanobis(mediciones, mu_est, Sigma_est)
+
+datos_calidad$Dist_Mahalanobis <- dist_mahal
+
+punto_corte <- qchisq(0.999, df = 4)
+
+datos_calidad$Atipico_Detectado <- dist_mahal > punto_corte
+
+cat("Punto de corte (α = 0.001):", round(punto_corte, 2), "\n")
+cat("Número de atípicos detectados:", sum(datos_calidad$Atipico_Detectado), "\n")
+cat("Número real de atípicos:", sum(datos_calidad$Tipo_Real != "Normal"), "\n")
+```
+
+## Visualización de la detección de atípicos
+
+```{r viz-atipicos}
+ggplot(datos_calidad, aes(x = Pieza_ID, y = Dist_Mahalanobis)) +
+  geom_point(aes(color = Tipo_Real, shape = Atipico_Detectado),
+    size = 2, alpha = 0.8
+  ) +
+  geom_hline(
+    yintercept = punto_corte, linetype = "dashed",
+    color = "red", size = 1
+  ) +
+  scale_color_manual(values = c(
+    "Normal" = "#0173B2",
+    "Atípica_Tipo1" = "#D55E00",
+    "Atípica_Tipo2" = "#029E73",
+    "Atípica_Tipo3" = "#CC79A7"
+  )) +
+  scale_shape_manual(values = c("FALSE" = 16, "TRUE" = 17)) +
+  labs(
+    title = "Detección de Atípicos usando Distancia de Mahalanobis",
+    subtitle = paste("Punto de corte:", round(punto_corte, 2)),
+    x = "ID de Pieza",
+    y = "Distancia de Mahalanobis",
+    color = "Tipo Real",
+    shape = "Detectado como Atípico"
+  ) +
+  theme_minimal()
+```
+
+## Matriz de confusión
+
+```{r matriz-confusion}
+tabla_confusion <- table(
+  Real = datos_calidad$Tipo_Real != "Normal",
+  Detectado = datos_calidad$Atipico_Detectado
+)
+
+VP <- tabla_confusion[2, 2] # Verdaderos Positivos
+VN <- tabla_confusion[1, 1] # Verdaderos Negativos
+FP <- tabla_confusion[1, 2] # Falsos Positivos
+FN <- tabla_confusion[2, 1] # Falsos Negativos
+
+sensibilidad <- VP / (VP + FN)
+especificidad <- VN / (VN + FP)
+precision <- VP / (VP + FP)
+
+cat("Matriz de Confusión:\n")
+print(tabla_confusion)
+cat("\nMétricas de Rendimiento:\n")
+cat("Sensibilidad (Tasa de Detección):", round(sensibilidad, 3), "\n")
+cat("Especificidad:", round(especificidad, 3), "\n")
+cat("Precisión:", round(precision, 3), "\n")
+```
+
+## Análisis bivariado con distancias
+
+```{r analisis-bivariado-distancias}
+ggplot(datos_calidad, aes(x = Dimension_A, y = Dimension_B)) +
+  geom_point(aes(color = Dist_Mahalanobis, shape = Tipo_Real),
+    size = 3, alpha = 0.8
+  ) +
+  scale_color_viridis_c(name = "Distancia\nMahalanobis") +
+  scale_shape_manual(values = c(
+    "Normal" = 16,
+    "Atípica_Tipo1" = 17,
+    "Atípica_Tipo2" = 15,
+    "Atípica_Tipo3" = 18
+  )) +
+  labs(
+    title = "Análisis Bivariado con Distancias de Mahalanobis",
+    subtitle = "Colores más intensos indican mayor distancia (mayor atipicidad)",
+    x = "Dimensión A",
+    y = "Dimensión B",
+    shape = "Tipo Real"
+  ) +
+  theme_minimal()
+```
+
+
+### Interpretación de los resultados
+El punto de corte en la distancia de Mahalanobis se basa en una probabilidad: representa el valor a partir del cual una observación tiene una chance muy baja de pertenecer al grupo normal. Por ejemplo, si usamos un nivel de confianza del 99.9%, el punto de corte corresponde al valor para el cual solo el 0.1% de los casos normales podrían tener una distancia mayor, simplemente por azar. Si una pieza supera ese umbral, es considerada atípica porque su probabilidad de ser parte del conjunto normal es extremadamente baja. Así, la decisión se fundamenta en cuán improbable es esa combinación de valores dentro del patrón general.
+
+**¿Qué nos dice el análisis multivariado?**
+
+- **Efectividad**: La distancia de Mahalanobis detecta efectivamente atípicos multivariados
+
+- **Falsos positivos**: Algunas piezas atípicas son clasificadas como normales 
+
+- **Tipos de anomalías**: Diferentes tipos de atípicos requieren diferentes enfoques (por ejemplo, un tipo específico no es detectado)
+
+- **Punto de corte**: La elección del umbral afecta la sensibilidad vs especificidad
+
+# Guía de colores y accesibilidad visual
+
+## Principios fundamentales para la selección de colores
+
+La elección adecuada de colores en visualización de datos no es solo una cuestión estética, sino de comunicación efectiva y accesibilidad. Los colores deben servir para transmitir información de manera clara y ser accesibles para todas las personas.
+
+### Daltonismo y accesibilidad visual
+
+Aproximadamente el 8% de los hombres y el 0.5% de las mujeres presenta algún tipo de daltonismo (deficiencia en la visión de colores). Los tipos más comunes son:
+
+- **Protanopia**: Dificultad para distinguir rojos
+
+- **Deuteranopia**: Dificultad para distinguir verdes  
+
+- **Tritanopia**: Dificultad para distinguir azules (menos común)
+
+### Paletas recomendadas para daltonismo
+
+En nuestros ejemplos utilizamos paletas accesibles basadas en las recomendaciones de **Paul Tol** y **Cynthia Brewer**:
+
+```{r paletas-accesibles}
+paleta_cualitativa <- c("#0173B2", "#D55E00", "#029E73", "#CC79A7", "#F0E442", "#56B4E9")
+paleta_secuencial <- c("#FFFFE5", "#FFF7BC", "#FEE391", "#FEC44F", "#FB9A29", "#EC7014", "#CC4C02", "#8C2D04")
+paleta_divergente <- c("#364B9A", "#4A7BB7", "#6EA6CD", "#98CAE1", "#C2E4EF", "#EAECCC", "#FEDA8B", "#FDB366", "#F67E4B", "#DD3D2D", "#A50026")
+
+par(mfrow = c(3, 1), mar = c(1, 1, 2, 1))
+
+# Cualitativa
+barplot(rep(1, length(paleta_cualitativa)),
+  col = paleta_cualitativa,
+  main = "Paleta Cualitativa (categorías distintas)", axes = FALSE
+)
+
+# Secuencial
+barplot(rep(1, length(paleta_secuencial)),
+  col = paleta_secuencial,
+  main = "Paleta Secuencial (datos ordenados)", axes = FALSE
+)
+
+# Divergente
+barplot(rep(1, length(paleta_divergente)),
+  col = paleta_divergente,
+  main = "Paleta Divergente (punto central importante)", axes = FALSE
+)
+```
+
+### Herramientas recomendadas para selección de colores
+
+**Para generar paletas personalizadas**:
+
+- **Coolors** (https://coolors.co/): Generador interactivo de paletas con opciones de accesibilidad
+
+### Principios de uso
+
+1. **Menos es más**: Usar máximo 6-8 colores distintos en una visualización
+
+2. **Consistencia**: Mantener los mismos colores para las mismas categorías a través de múltiples gráficos
+
+3. **Contraste**: Asegurar suficiente contraste entre colores y fondo
+
+4. **Significado**: Usar colores que tengan sentido intuitivo (rojo=peligro, verde=seguro)
+
+# Recursos adicionales de visualización
+
+## Data to Viz: La guía definitiva
+
+Para explorar más técnicas de visualización y elegir el gráfico apropiado para cada tipo de datos, recomendamos **Data to Viz** (https://www.data-to-viz.com/).
+
+Este recurso excepcional, creado por **Yan Holtz**, ofrece:
+
+- **Árbol de decisión interactivo** para elegir visualizaciones según el tipo de datos
+
+- **Ejemplos de código** en R, Python y D3.js
+
+- **Discusión de ventajas y limitaciones** de cada técnica
+
+- **Galería de visualizaciones** con casos de uso específicos
+
+Data to Viz es particularmente bueno porque va más allá de mostrar código: explica **cuándo** y **por qué** usar cada técnica, conectando la teoría estadística con la práctica de la visualización.
