@@ -1,0 +1,1237 @@
+---
+title: "**Técnicas para comparación de más de dos poblaciones**"
+subtitle: "*Análisis de la varianza y alternativas no paramétricas*"
+author: "Dr. Franco Marsico"
+date: "Mayo 2025"
+#runtime: shiny
+output:
+  html_document:
+    theme: cosmo
+    highlight: tango
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+
+options(repos = c(CRAN = "http://cran.rstudio.com"))
+
+paquetes_necesarios <- c("ggplot2", "plotly", "knitr", "shiny", "car", "nortest", "pgirmess", "MASS")
+paquetes_faltantes <- paquetes_necesarios[!(paquetes_necesarios %in% installed.packages()[, "Package"])]
+if (length(paquetes_faltantes) > 0) {
+  install.packages(paquetes_faltantes)
+}
+
+library(ggpubr) # Para gráficos de normalidad
+library(dplyr)
+library(ggplot2)
+library(plotly)
+library(knitr)
+library(shiny)
+library(car)
+library(nortest)
+library(pgirmess)
+library(MASS)
+
+htmltools::tags$style(HTML("
+  /* Estilos para los títulos principales */
+  h1.title {
+    color: #3366CC;
+    font-size: 32px;
+    font-weight: bold;
+    text-align: center;
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid #3366CC;
+  }
+
+  /* Estilos para los subtítulos */
+  h3.subtitle {
+    color: #446A84;
+    font-size: 22px;
+    font-style: italic;
+    text-align: center;
+    margin-top: 0;
+  }
+
+  /* Estilos para el autor */
+  h4.author {
+    color: #666666;
+    font-size: 18px;
+    text-align: center;
+    margin-top: 20px;
+  }
+
+  /* Estilos para la fecha */
+  h4.date {
+    color: #666666;
+    font-size: 16px;
+    text-align: center;
+    font-style: italic;
+    margin-top: 0;
+  }
+
+  /* Estilos para títulos de secciones */
+  h1 {
+    color: #2C3E50;
+    font-size: 26px;
+    font-weight: bold;
+    margin-top: 30px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #ddd;
+  }
+
+  /* Estilos para subtítulos de secciones */
+  h2 {
+    color: #3366CC;
+    font-size: 22px;
+    font-weight: bold;
+    margin-top: 25px;
+  }
+
+  /* Estilos para sub-subtítulos */
+  h3 {
+    color: #446A84;
+    font-size: 20px;
+    font-weight: bold;
+    margin-top: 20px;
+  }
+
+  /* Estilo general del texto */
+  body {
+    font-family: Arial, Helvetica, sans-serif;
+    line-height: 1.6;
+    color: #333333;
+  }
+
+  /* Estilos para el índice de contenidos */
+  #TOC {
+    background-color: #f8f9fa;
+    border: 1px solid #eeeeee;
+    border-radius: 5px;
+    padding: 10px;
+  }
+
+  /* Estilos para el código */
+  pre {
+    background-color: #f6f8fa;
+    border: 1px solid #eeeeee;
+    border-radius: 4px;
+    padding: 12px;
+  }
+
+  /* Estilos para las tablas */
+  table {
+    width: 100%;
+    margin: 20px 0;
+    border-collapse: collapse;
+  }
+
+  th {
+    background-color: #3366CC;
+    color: white;
+    font-weight: bold;
+    padding: 8px 12px;
+  }
+
+  td {
+    padding: 8px 12px;
+    border: 1px solid #dddddd;
+  }
+
+  tr:nth-child(even) {
+    background-color: #f8f9fa;
+  }
+
+  /* Estilos para los controles de Shiny */
+  .shiny-input-container {
+    margin-bottom: 15px;
+  }
+
+  /* Estilos para botones */
+  .btn-default, .btn-primary {
+    background-color: #3366CC;
+    color: white;
+    border: none;
+  }
+
+  .btn-default:hover, .btn-primary:hover {
+    background-color: #254e9c;
+  }
+"))
+
+theme_set(
+  theme_minimal() +
+    theme(
+      plot.title = element_text(face = "bold", color = "#3366CC", size = 14),
+      plot.subtitle = element_text(color = "#446A84", size = 12),
+      axis.title = element_text(face = "bold", color = "#333333"),
+      axis.text = element_text(color = "#333333"),
+      legend.title = element_text(face = "bold"),
+      panel.grid.major = element_line(color = "#eeeeee"),
+      panel.grid.minor = element_line(color = "#f5f5f5")
+    )
+)
+
+colores_documento <- c("#3366CC", "#446A84", "#2C3E50", "#D8B365", "#E88471", "#8C96C6")
+```
+
+# Introducción
+
+En la práctica anterior exploramos técnicas para comparar dos poblaciones definidas por variables categóricas, analizando diferencias entre sus medias, proporciones o varianzas. Sin embargo, muchas situaciones prácticas requieren la comparación simultánea de más de dos grupos.
+
+## Problema con múltiples pruebas t
+
+Si tenemos k grupos, podríamos realizar k(k-1)/2 pruebas t por pares, pero esto aumenta dramáticamente la probabilidad de cometer al menos un error tipo I (rechazar H0 cuando es verdadera):
+
+- Con nivel de significación α=0.05 para cada prueba
+
+- Para k=5 grupos → 10 comparaciones 
+
+- Probabilidad de al menos un error tipo I: 1-(1-0.05)^10 = 0.40 (¡40%!)
+
+El análisis de varianza (ANOVA) soluciona este problema permitiendo comparar simultáneamente múltiples grupos.
+
+## Objetivo principal
+
+Determinar si las diferencias observadas entre poblaciones son estadísticamente significativas o pueden explicarse por el azar, cuando comparamos más de dos poblaciones.
+
+## Enfoques metodológicos
+
+1. **Métodos paramétricos**:
+   * Análisis de varianza (ANOVA) a un criterio de clasificación
+   * Requieren cumplir supuestos de normalidad y homocedasticidad
+
+2. **Métodos no paramétricos**:
+   * Test de Kruskal-Wallis
+   * Mayor flexibilidad en sus requisitos
+
+# Caso 1: ANOVA para rendimiento de parcelas
+
+## El problema
+
+Un grupo de investigadores está estudiando el efecto del tipo de fertilizante en el rendimiento de cultivos de maíz. Se aplican cuatro tipos diferentes de fertilizantes (A, B, C y D) a parcelas experimentales seleccionadas aleatoriamente. Al final de la temporada, se mide el rendimiento en toneladas por hectárea.
+
+**Pregunta**: ¿Existe una diferencia significativa en el rendimiento promedio del maíz según el tipo de fertilizante aplicado?
+
+Para responder esta pregunta, se realizó un estudio con las siguientes características:
+
+- 24 parcelas experimentales divididas en 4 grupos de 6 parcelas cada uno
+
+- Cada grupo recibió un tipo diferente de fertilizante
+
+- Se midió el rendimiento de maíz en toneladas por hectárea
+
+```{r generar-datos-rendimiento}
+set.seed(123)
+
+fertilizante_A <- c(7.2, 7.1, 7.5, 7.4, 7.3, 7.2)
+fertilizante_B <- c(7.1, 7.2, 7.3, 7.4, 7.5, 7.6)
+fertilizante_C <- c(7.1, 7.4, 7.2, 7.3, 7.2, 7.3)
+fertilizante_D <- c(7.1, 7.2, 7.3, 7.4, 7.5, 7.6)
+
+datos_rendimiento <- data.frame(
+  Rendimiento = c(fertilizante_A, fertilizante_B, fertilizante_C, fertilizante_D),
+  Fertilizante = factor(c(
+    rep("A", length(fertilizante_A)),
+    rep("B", length(fertilizante_B)),
+    rep("C", length(fertilizante_C)),
+    rep("D", length(fertilizante_D))
+  ))
+)
+
+ggplot(datos_rendimiento, aes(x = Fertilizante, y = Rendimiento, fill = Fertilizante)) +
+  geom_boxplot(alpha = 0.7) +
+  geom_jitter(width = 0.2, alpha = 0.6) +
+  labs(
+    title = "Rendimiento de maíz por tipo de fertilizante",
+    y = "Rendimiento (ton/ha)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none") +
+  scale_fill_manual(values = colores_documento[1:4])
+```
+
+Los boxplots muestran diferencias visibles entre los rendimientos medios de los distintos fertilizantes, pero **¿son estas diferencias estadísticamente significativas?**
+
+## Verificación de supuestos
+
+Antes de aplicar ANOVA, debemos verificar que se cumplen tres supuestos fundamentales:
+
+1. Independencia de las observaciones (dado por el diseño experimental)
+
+2. Normalidad de los residuos
+
+3. Homocedasticidad (igualdad de varianzas)
+
+### Comprobación de normalidad
+
+Utilizaremos dos enfoques: visual (QQ-plot) y analítico (test de Shapiro-Wilk).
+
+```{r analisis-normalidad}
+modelo_anova <- aov(Rendimiento ~ Fertilizante, data = datos_rendimiento)
+
+qqnorm(residuals(modelo_anova),
+  main = "Gráfico Q-Q de los residuos",
+  col = "#3366CC"
+)
+qqline(residuals(modelo_anova), col = "red", lwd = 2)
+
+for (i in unique(datos_rendimiento$Fertilizante)) {
+  test <- shapiro.test(datos_rendimiento$Rendimiento[datos_rendimiento$Fertilizante == i])
+  cat(
+    " Fertilizante", i, ": W =", round(test$statistic, 4),
+    ", p-valor =", round(test$p.value, 4), "\n"
+  )
+}
+
+test_residuos <- shapiro.test(residuals(modelo_anova))
+cat(
+  "\nTest de Shapiro-Wilk para los residuos:\n W =", round(test_residuos$statistic, 4),
+  ", p-valor =", round(test_residuos$p.value, 4), "\n"
+)
+```
+
+El Q-Q plot para normalidad grafica los cuantiles teóricos de una distribución normal contra los cuantiles de los datos observados; si los puntos se aproximan a una línea recta diagonal, los datos siguen una distribución normal.
+
+Como se puede observar, tanto el gráfico Q-Q como los test de Shapiro-Wilk indican que no hay evidencia para rechazar la hipótesis de normalidad (todos los p-valores > 0.05).
+
+### Verificación de homocedasticidad
+
+Utilizaremos las pruebas de Bartlett y Levene para verificar la igualdad de varianzas.
+
+```{r test-homocedasticidad}
+# Test de Bartlett
+test_bartlett <- bartlett.test(Rendimiento ~ Fertilizante, data = datos_rendimiento)
+cat(
+  "Test de Bartlett:\n K² =", round(test_bartlett$statistic, 4),
+  ", p-valor =", round(test_bartlett$p.value, 4), "\n\n"
+)
+
+# Test de Levene
+test_levene <- leveneTest(Rendimiento ~ Fertilizante, data = datos_rendimiento)
+print(test_levene)
+```
+
+El test de Bartlett compara las varianzas de grupos asumiendo normalidad (sensible a desviaciones), mientras que el test de Levene es más robusto ante no-normalidad, ambos con hipótesis nula de que las varianzas son iguales entre grupos.
+
+Ambas pruebas muestran p-valores superiores a 0.05, por lo que no rechazamos la hipótesis nula de igualdad de varianzas.
+
+## Modelo ANOVA e hipótesis
+
+El modelo para ANOVA a un criterio de clasificación es:
+
+$X_{ij} = \mu_i + \varepsilon_{ij}$
+
+Donde:
+
+- $X_{ij}$ es la j-ésima observación del i-ésimo grupo
+
+- $\mu_i$ es la media poblacional del i-ésimo grupo
+
+- $\varepsilon_{ij}$ son errores aleatorios, donde $\varepsilon_{ij} \sim N(0, \sigma^2)$
+
+Las hipótesis a contrastar son:
+
+$H_0: \mu_A = \mu_B = \mu_C = \mu_D$ (todas las medias son iguales)
+
+$H_1:$ al menos una media difiere de las demás
+
+## Tabla ANOVA y estadístico F
+
+Ahora podemos proceder con el análisis de varianza:
+
+```{r anova-fertilizantes}
+anova_rendimiento <- aov(Rendimiento ~ Fertilizante, data = datos_rendimiento)
+tabla_anova <- summary(anova_rendimiento)
+
+print(tabla_anova)
+
+medias_grupos <- aggregate(Rendimiento ~ Fertilizante, data = datos_rendimiento, FUN = mean)
+medias_grupos$Desviacion <- aggregate(Rendimiento ~ Fertilizante, data = datos_rendimiento, FUN = sd)$Rendimiento
+medias_grupos$n <- aggregate(Rendimiento ~ Fertilizante, data = datos_rendimiento, FUN = length)$Rendimiento
+
+kable(medias_grupos,
+  col.names = c("Fertilizante", "Media (ton/ha)", "Desviación estándar", "n"),
+  digits = 2,
+  caption = "Estadísticas descriptivas por tipo de fertilizante"
+)
+```
+
+## Interpretación de resultados
+
+El análisis de varianza muestra:
+
+- Un estadístico F de `r round(tabla_anova[[1]]$F[1], 2)` con un p-valor por encima de posibles cortes.
+
+- No rechazamos la hipótesis nula de igualdad de medias
+
+- Concluimos que no hay evidencia suficiente para determinar que existe una diferencia estadísticamente significativa en el rendimiento medio según el tipo de fertilizante
+
+
+# Caso 2: Repitiendo el experimento
+
+## Contexto del caso
+
+Luego de obtener los resultados de un experimento previo, los investigadores cuestionaron la veracidad del mismo al notar que los fertilizantes B y D tenían exactamente las mismas mediciones y en el mismo orden. Un investigador calculó la probabilidad de que esto ocurriera por azar:
+
+```{r}
+secuencia <- c(7.1, 7.2, 7.3, 7.4, 7.5, 7.6)
+n <- length(secuencia)
+probabilidad <- 1 / factorial(n)
+print(paste0("La probabilidad es ", round(probabilidad * 100, 4), "%"))
+```
+
+Ante esta evidencia, el experimento fue repetido, obteniéndose nuevos datos que analizaremos a continuación.
+
+## Preparación de los datos
+
+```{r generar-datos-modificados}
+set.seed(123)
+
+fertilizante_A <- c(7.8, 7.2, 7.5, 8.1, 7.9, 7.3)
+fertilizante_B <- c(8.5, 8.1, 8.3, 8.9, 8.2, 8.7)
+fertilizante_C <- c(5.9, 6.0, 5.8, 5.7, 6.1, 5.6)
+fertilizante_D <- c(10.1, 9.8, 10.2, 9.9, 10.3, 10.0)
+
+datos_modificados <- data.frame(
+  Rendimiento = c(fertilizante_A, fertilizante_B, fertilizante_C, fertilizante_D),
+  Fertilizante = factor(c(
+    rep("A", length(fertilizante_A)),
+    rep("B", length(fertilizante_B)),
+    rep("C", length(fertilizante_C)),
+    rep("D", length(fertilizante_D))
+  ))
+)
+
+# Estadísticas descriptivas por grupo
+medias_grupos <- datos_modificados %>%
+  group_by(Fertilizante) %>%
+  summarize(
+    Media = mean(Rendimiento),
+    Desviacion = sd(Rendimiento),
+    n = n()
+  )
+
+kable(medias_grupos,
+  col.names = c("Fertilizante", "Media (ton/ha)", "Desviación estándar", "n"),
+  digits = 2,
+  caption = "Estadísticas descriptivas por tipo de fertilizante"
+)
+```
+
+## Visualización de los datos
+
+```{r visualizacion}
+ggplot(datos_modificados, aes(x = Fertilizante, y = Rendimiento, fill = Fertilizante)) +
+  geom_boxplot(alpha = 0.7) +
+  geom_jitter(width = 0.2, alpha = 0.6) +
+  labs(
+    title = "Rendimiento de maíz por tipo de fertilizante",
+    y = "Rendimiento (ton/ha)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none") +
+  scale_fill_manual(values = colores_documento[1:4])
+```
+
+En el gráfico se observan diferencias marcadas entre los grupos. El Fertilizante D muestra el mayor rendimiento, seguido por el B, luego el A, y finalmente el C con el rendimiento más bajo.
+
+## Verificación de supuestos para ANOVA
+
+### Prueba de normalidad y exploración por grupo
+
+Verificamos si los datos de cada grupo siguen una distribución normal mediante la prueba de Shapiro-Wilk:
+
+```{r test-normalidad}
+normalidad_test <- datos_modificados %>%
+  group_by(Fertilizante) %>%
+  summarize(shapiro_p = shapiro.test(Rendimiento)$p.value)
+
+kable(normalidad_test,
+  col.names = c("Fertilizante", "Valor p (Shapiro-Wilk)"),
+  digits = 4,
+  caption = "Prueba de normalidad por grupo"
+)
+
+par(mfrow = c(2, 2))
+for (i in unique(datos_modificados$Fertilizante)) {
+  subset_data <- subset(datos_modificados, Fertilizante == i)
+  qqnorm(subset_data$Rendimiento, main = paste("Q-Q plot: Fertilizante", i))
+  qqline(subset_data$Rendimiento, col = "red")
+}
+```
+
+Vemos que no rechazamos la hipótesis de normalidad en ninguno de los casos, además, el Q-Q plot refuerza esta observación.
+
+```{r test-normalidad2}
+modelo <- aov(Rendimiento ~ Fertilizante, data = datos_modificados)
+
+residuos_modelo <- residuals(modelo)
+
+# Test de Shapiro-Wilk sobre los residuos
+test_shapiro_residuos <- shapiro.test(residuos_modelo)
+cat("Test de Shapiro-Wilk para los residuos del modelo:\n")
+cat(
+  "W =", round(test_shapiro_residuos$statistic, 4),
+  ", p-valor =", round(test_shapiro_residuos$p.value, 4), "\n"
+)
+```
+
+### Prueba de homogeneidad de varianzas
+
+Verificamos si las varianzas son homogéneas mediante la prueba de Levene:
+
+```{r test-homogeneidad}
+# Prueba de Levene
+levene_test <- leveneTest(Rendimiento ~ Fertilizante, data = datos_modificados)
+kable(levene_test, caption = "Prueba de Levene para homogeneidad de varianzas")
+```
+
+No rechazamos la hipótesis nula de homogeneidad de varianzas.
+
+## ANOVA
+
+Dado que hemos verificado los supuestos de normalidad y homogeneidad de varianzas, podemos proceder con el ANOVA:
+
+```{r anova-modificado}
+tabla_anova <- summary(modelo)
+
+print(tabla_anova)
+```
+
+Podemos ver que el Pr es muy bajo, por lo tanto rechazamos H0 (todas las medias son iguales). 
+
+Un resultado significativo en un análisis ANOVA indica que al menos uno de los grupos estudiados presenta diferencias significativas respecto a los demás, pero no especifica exactamente entre cuáles grupos existe dicha diferencia. Para identificar qué grupos concretamente difieren entre sí, es necesario realizar pruebas post-hoc, como la prueba de Tukey.
+
+## Pruebas post-hoc (Tukey)
+
+Ahora que hemos determinado que existen diferencias significativas entre los grupos, identificamos exactamente cuáles grupos difieren entre sí mediante la prueba de Tukey HSD:
+
+```{r tukey-modificado}
+tukey_resultado <- TukeyHSD(modelo)
+print(tukey_resultado)
+```
+
+## Visualización de las comparaciones múltiples
+
+```{r visualizar-comparaciones}
+tukey_df <- as.data.frame(tukey_resultado$Fertilizante)
+tukey_df$comparacion <- rownames(tukey_df)
+
+tukey_df <- tukey_df[order(tukey_df$diff), ]
+
+ggplot(tukey_df, aes(x = comparacion, y = diff)) +
+  geom_point(size = 3, color = "#3366CC") +
+  geom_errorbar(aes(ymin = lwr, ymax = upr), width = 0.2, color = "#3366CC", linewidth = 1) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(
+    title = "Diferencias entre medias de fertilizantes (Tukey HSD)",
+    x = "Comparación",
+    y = "Diferencia en rendimiento (ton/ha)"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, face = "bold"))
+```
+
+## Resultados y conclusiones
+
+Del análisis realizado podemos concluir:
+
+1. **Verificación de supuestos:**
+   - Las pruebas de normalidad indican que los datos de cada grupo siguen aproximadamente una distribución normal.
+   - La prueba de Levene muestra que las varianzas son homogéneas entre los grupos.
+
+2. **ANOVA:** Existen diferencias estadísticamente significativas en el rendimiento del maíz según el tipo de fertilizante utilizado (F = `r round(tabla_anova[[1]]$F[1], 2)`, p < 0.001).
+
+3. **Comparaciones post-hoc:** Todas las comparaciones por pares entre los fertilizantes muestran diferencias estadísticamente significativas.
+
+4. **Ranking de efectividad:**
+   - Fertilizante D (más efectivo): `r round(medias_grupos$Media[medias_grupos$Fertilizante == "D"], 2)` ton/ha
+   - Fertilizante B: `r round(medias_grupos$Media[medias_grupos$Fertilizante == "B"], 2)` ton/ha
+   - Fertilizante A: `r round(medias_grupos$Media[medias_grupos$Fertilizante == "A"], 2)` ton/ha
+   - Fertilizante C (menos efectivo): `r round(medias_grupos$Media[medias_grupos$Fertilizante == "C"], 2)` ton/ha
+
+5. **Impacto práctico:** La diferencia entre el fertilizante más efectivo (D) y el menos efectivo (C) es de aproximadamente `r round(medias_grupos$Media[medias_grupos$Fertilizante == "D"] - medias_grupos$Media[medias_grupos$Fertilizante == "C"], 2)` ton/ha, lo que representa un incremento del `r round((medias_grupos$Media[medias_grupos$Fertilizante == "D"] / medias_grupos$Media[medias_grupos$Fertilizante == "C"] - 1) * 100, 1)`% en el rendimiento.
+
+# Caso 3: Datos que no cumplen los supuestos
+
+## Introducción al caso
+
+En los casos anteriores, trabajamos con datos que cumplían satisfactoriamente los supuestos del ANOVA (normalidad y homocedasticidad). Sin embargo, en la práctica real de investigación, suele pasar que nos encontremos con conjuntos de datos que no cumplen estos supuestos.
+
+Para este tercer caso, vamos a utilizar el conjunto de datos `InsectSprays` disponible en R base. Este dataset contiene información sobre el número de insectos encontrados en parcelas agrícolas después de aplicar diferentes tipos de insecticidas (etiquetados de A a F). 
+
+**Pregunta**: ¿Existen diferencias significativas en la efectividad de los distintos insecticidas para reducir la población de insectos?
+
+```{r explorar-insecticidas}
+data(InsectSprays)
+
+str(InsectSprays)
+summary(InsectSprays)
+
+ggplot(InsectSprays, aes(x = spray, y = count, fill = spray)) +
+  geom_boxplot(alpha = 0.7) +
+  geom_jitter(width = 0.2, alpha = 0.6) +
+  labs(
+    title = "Conteo de insectos por tipo de insecticida",
+    x = "Insecticida",
+    y = "Número de insectos"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none") +
+  scale_fill_manual(values = colores_documento[1:6])
+```
+
+Observando los boxplots, podemos ver características que podrían suponer problemas para un ANOVA estándar:
+
+1. **Asimetría**: Varios grupos (especialmente A, B y F) muestran asimetría en la distribución de conteos.
+2. **Variabilidad desigual**: Algunos grupos (como A y B) parecen tener mayor variabilidad que otros (C, D y E).
+3. **Valores atípicos**: Hay potenciales valores atípicos en algunos grupos.
+4. **Datos de conteo**: Los datos son conteos (valores enteros no negativos), lo que sugiere que podrían seguir una distribución Poisson más que una normal.
+
+## Verificación de supuestos
+
+Verifiquemos formalmente si los datos cumplen los supuestos necesarios para ANOVA.
+
+```{r supuestos-insecticidas}
+# Ajustamos un modelo ANOVA preliminar para obtener los residuos
+modelo_insecticida <- aov(count ~ spray, data = InsectSprays)
+
+# QQ-plot de los residuos
+qqnorm(residuals(modelo_insecticida),
+  main = "Gráfico Q-Q de los residuos",
+  col = "#3366CC"
+)
+qqline(residuals(modelo_insecticida), col = "red", lwd = 2)
+
+# Test de Shapiro-Wilk para los residuos
+test_residuos_ins <- shapiro.test(residuals(modelo_insecticida))
+cat("Test de Shapiro-Wilk para los residuos:\n")
+cat(
+  "W =", round(test_residuos_ins$statistic, 4),
+  ", p-valor =", format.pval(test_residuos_ins$p.value, digits = 4), "\n\n"
+)
+
+# Test de Levene para homocedasticidad
+test_levene_ins <- leveneTest(count ~ spray, data = InsectSprays)
+cat("Test de Levene:\n")
+print(test_levene_ins)
+
+plot(modelo_insecticida, 1, main = "Residuos vs Valores ajustados")
+```
+
+Los resultados confirman nuestras sospechas:
+
+- **Normalidad**: El gráfico Q-Q muestra desviaciones de la normalidad, y el test de Shapiro-Wilk rechaza la hipótesis nula de normalidad (p-valor < 0.05).
+  
+- **Homocedasticidad**: El test de Levene rechaza la hipótesis nula de igualdad de varianzas (p-valor < 0.05), indicando heterocedasticidad.
+
+- **Patrón en residuos**: El gráfico de residuos vs valores ajustados muestra un patrón de embudo, otra señal de que los supuestos no se cumplen.
+
+## Transformaciones de Box-Cox
+
+Cuando los datos no cumplen con los supuestos del ANOVA, una estrategia común es aplicar transformaciones para estabilizar la varianza y acercar la distribución a la normalidad. La transformación de Box-Cox es una herramienta flexible que puede ayudarnos a determinar la transformación óptima.
+
+```{r boxcox-insecticidas}
+InsectSprays$count_mod <- InsectSprays$count + 0.1 # Agregamos 0.1 para evitar ceros
+
+boxcox_result <- boxcox(count_mod ~ spray, data = InsectSprays, lambda = seq(-2, 2, by = 0.1))
+
+lambda_opt <- boxcox_result$x[which.max(boxcox_result$y)]
+cat("Valor lambda óptimo para la transformación Box-Cox:", round(lambda_opt, 2), "\n")
+```
+
+Para interpretar:
+
+- λ = 1: Sin transformación
+
+- λ = 0.5: Raíz cuadrada
+
+- λ = 0: Logaritmo natural
+
+- λ = -1: Recíproco
+
+
+```{r transformada}
+# Como el lambda es cercano a 0.5, podemos usar la transformación de raíz cuadrada
+InsectSprays$count_sqrt <- sqrt(InsectSprays$count)
+
+ggplot(InsectSprays, aes(x = spray, y = count_sqrt, fill = spray)) +
+  geom_boxplot(alpha = 0.7) +
+  geom_jitter(width = 0.2, alpha = 0.6) +
+  labs(
+    title = "Raíz cuadrada del conteo de insectos por tipo de insecticida",
+    x = "Insecticida",
+    y = "Raíz cuadrada del número de insectos"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none") +
+  scale_fill_manual(values = colores_documento[1:6])
+```
+
+La transformación de Box-Cox sugiere un lambda óptimo cercano a 0.5, lo que corresponde a una transformación de raíz cuadrada. Esta es una transformación común para datos de conteo, ya que ayuda a estabilizar la varianza cuando la varianza es proporcional a la media (característica típica de distribuciones Poisson).
+
+
+## Verificación de supuestos con datos transformados
+
+Verifiquemos si la transformación ha mejorado el cumplimiento de los supuestos.
+
+```{r supuestos-transformados}
+modelo_transformado <- aov(count_sqrt ~ spray, data = InsectSprays)
+
+qqnorm(residuals(modelo_transformado),
+  main = "Gráfico Q-Q de los residuos (datos transformados)",
+  col = "#3366CC"
+)
+qqline(residuals(modelo_transformado), col = "red", lwd = 2)
+
+test_residuos_trans <- shapiro.test(residuals(modelo_transformado))
+cat("Test de Shapiro-Wilk para los residuos transformados:\n")
+cat(
+  "W =", round(test_residuos_trans$statistic, 4),
+  ", p-valor =", format.pval(test_residuos_trans$p.value, digits = 4), "\n\n"
+)
+
+test_levene_trans <- leveneTest(count_sqrt ~ spray, data = InsectSprays)
+cat("Test de Levene para datos transformados:\n")
+print(test_levene_trans)
+
+plot(modelo_transformado, 1, main = "Residuos vs Valores ajustados (datos transformados)")
+```
+
+La transformación ha mejorado considerablemente el cumplimiento de los supuestos:
+
+- **Normalidad**: El gráfico Q-Q muestra una mejor alineación con la línea teórica, y el test de Shapiro-Wilk ya no rechaza la hipótesis de normalidad (p-valor > 0.05).
+  
+- **Homocedasticidad**: El test de Levene indica que podemos asumir igualdad de varianzas en los datos transformados (p-valor > 0.05).
+  
+- **Patrón en residuos**: El gráfico de residuos vs valores ajustados muestra una distribución más aleatoria, sin patrones evidentes.
+
+## Aplicación del ANOVA a los datos transformados
+
+Ahora que los datos transformados cumplen razonablemente con los supuestos, podemos proceder con el análisis ANOVA.
+
+```{r anova-transformados}
+# Cálculo de ANOVA con datos transformados
+anova_transformado <- aov(count_sqrt ~ spray, data = InsectSprays)
+tabla_anova_trans <- summary(anova_transformado)
+
+# Mostrar la tabla ANOVA
+print(tabla_anova_trans)
+
+# Estadísticas descriptivas por grupo para datos transformados
+medias_grupos_trans <- aggregate(count_sqrt ~ spray, data = InsectSprays, FUN = mean)
+medias_grupos_trans$Desviacion <- aggregate(count_sqrt ~ spray, data = InsectSprays, FUN = sd)$count_sqrt
+medias_grupos_trans$n <- aggregate(count_sqrt ~ spray, data = InsectSprays, FUN = length)$count_sqrt
+
+# Volver a la escala original para facilitar interpretación
+medias_grupos_trans$Media_Original <- medias_grupos_trans$count_sqrt^2
+
+# Mostrar estadísticas por grupo
+kable(medias_grupos_trans,
+  col.names = c("Insecticida", "Media transformada", "Desviación estándar", "n", "Media en escala original"),
+  digits = 2,
+  caption = "Estadísticas descriptivas por tipo de insecticida (datos transformados)"
+)
+```
+
+La tabla ANOVA con los datos transformados muestra un estadístico F muy significativo (p-valor < 0.001), lo que indica fuertes diferencias en la efectividad entre los diferentes insecticidas.
+
+## Análisis post-hoc con datos transformados
+
+Para identificar qué insecticidas difieren entre sí, realizaremos el análisis post-hoc usando la prueba de Tukey.
+
+```{r tukey-transformados}
+# Prueba de Tukey HSD con datos transformados
+tukey_trans <- TukeyHSD(anova_transformado)
+print(tukey_trans)
+
+# Visualización de las comparaciones de Tukey
+par(mar = c(5, 10, 4, 2)) # Ajustar márgenes para acomodar etiquetas más largas
+plot(tukey_trans, las = 1, col = "blue")
+```
+
+## Interpretación de resultados
+
+Los resultados del análisis post-hoc muestran un patrón interesante:
+
+1. **Dos grupos distintos**: Los insecticidas parecen dividirse en dos grupos de efectividad:
+   - Grupo 1 (más efectivo): C, D y E muestran conteos significativamente más bajos (mejor control de insectos)
+   - Grupo 2 (menos efectivo): A, B y F muestran conteos significativamente más altos
+
+2. **Diferencias dentro de los grupos**: No hay diferencias significativas entre C, D y E (p-valores > 0.05 para las comparaciones C-D, C-E y D-E). De manera similar, A, B y F no difieren significativamente entre sí.
+
+3. **Todas las comparaciones entre grupos**: Todas las comparaciones entre un insecticida del Grupo 1 y uno del Grupo 2 muestran diferencias estadísticamente significativas (p-valores < 0.001).
+
+# Caso pendiente (7): comparación de dos poblaciones (no-paramétrico)
+
+## Introducción al problema
+
+Hasta ahora estudiamos métodos paramétricos que asumen normalidad en los datos. Sin embargo, no siempre estas condiciones se cumplen en la práctica. Los métodos no paramétricos son herramientas estadísticas que requieren menos supuestos sobre las distribuciones.
+
+**¿Cuándo usar métodos no paramétricos?**
+
+- Cuando los datos no siguen una distribución normal
+
+- Cuando trabajamos con variables ordinales
+
+- Cuando hay valores atípicos influyentes
+
+- Cuando las distribuciones son asimétricas
+
+## Pruebas no paramétricas para dos muestras independientes
+
+### Ejemplo: Contenido de aceite en variedades de oliva
+
+En un estudio para caracterizar la calidad y producción de aceite de oliva en la provincia de Catamarca, Argentina, se estudiaron dos variedades conocidas: Arbequina y Carolea. Las aceitunas fueron secadas en estufa y se determinó su contenido porcentual de aceite por extracción química.
+
+```{r datos-aceite}
+# Datos del contenido porcentual de aceite
+arbequina <- c(34.5, 20.1, 21.8, 18.2, 19.5, 20.2, 22.5, 23.9, 22.1, 24.2)
+carolea <- c(16.4, 14.8, 17.8, 12.3, 11.9, 15.5, 13.4, 16.0, 15.8, 16.2)
+
+# Creamos un dataframe para facilitar el análisis
+datos <- data.frame(
+  Variedad = factor(c(
+    rep("Arbequina", length(arbequina)),
+    rep("Carolea", length(carolea))
+  )),
+  Aceite = c(arbequina, carolea)
+)
+
+estadisticas <- data.frame(
+  Variedad = c("Arbequina", "Carolea"),
+  n = c(length(arbequina), length(carolea)),
+  Media = c(mean(arbequina), mean(carolea)),
+  Mediana = c(median(arbequina), median(carolea)),
+  Min = c(min(arbequina), min(carolea)),
+  Max = c(max(arbequina), max(carolea)),
+  Desv_Est = c(sd(arbequina), sd(carolea))
+)
+
+kable(estadisticas,
+  digits = 2,
+  caption = "Estadísticas descriptivas del contenido de aceite (%)"
+)
+```
+
+**Pregunta**: ¿Existe una diferencia significativa en el contenido de aceite entre las dos variedades?
+
+## Exploración visual de los datos
+
+```{r visualizacion-datos}
+# Boxplot comparativo
+ggplot(datos, aes(x = Variedad, y = Aceite, fill = Variedad)) +
+  geom_boxplot(alpha = 0.7) +
+  geom_jitter(width = 0.2, alpha = 0.6) +
+  labs(
+    title = "Contenido de aceite por variedad",
+    y = "Contenido (%)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none") +
+  scale_fill_manual(values = c("Arbequina" = "#3498db", "Carolea" = "#e74c3c"))
+```
+
+**Observaciones de la visualización**:
+
+- La variedad Arbequina muestra valores más altos en general
+
+- Hay aparente diferencia en las medianas entre ambas variedades
+
+- La variedad Arbequina presenta mayor dispersión
+
+- Ambas distribuciones muestran cierta asimetría
+
+## Verificación de supuestos para métodos paramétricos
+
+### Prueba de normalidad
+
+```{r prueba-normalidad}
+# Test de Shapiro-Wilk para normalidad
+shapiro_arbequina <- shapiro.test(arbequina)
+shapiro_carolea <- shapiro.test(carolea)
+
+cat(
+  "Test de Shapiro-Wilk para variedad Arbequina:\n", "W =", round(shapiro_arbequina$statistic, 4),
+  ", p-valor =", round(shapiro_arbequina$p.value, 4), "\n\n"
+)
+
+cat(
+  "Test de Shapiro-Wilk para variedad Carolea:\n", "W =", round(shapiro_carolea$statistic, 4),
+  ", p-valor =", round(shapiro_carolea$p.value, 4), "\n"
+)
+```
+
+- Para Arbequina: p-valor = `r round(shapiro_arbequina$p.value, 4)` < 0.05, los datos no siguen una distribución normal.
+
+- Para Carolea: p-valor = `r round(shapiro_carolea$p.value, 4)` > 0.05, no hay evidencia para rechazar la normalidad.
+
+La falta de normalidad en una de las variedades justifica el uso de métodos no paramétricos.
+
+## Test de Mann-Whitney-Wilcoxon
+
+El test de Mann-Whitney-Wilcoxon (también conocido como prueba U de Mann-Whitney) es una alternativa no paramétrica a la prueba t para muestras independientes.
+
+### Fundamento teórico
+
+Este test tiene dos modelos posibles:
+
+**Modelo 1**: Ambas muestras provienen de poblaciones con la misma distribución F pero con medianas potencialmente diferentes μ̃₁ y μ̃₂.
+
+**Modelo 2**: Las muestras provienen de distribuciones F y G que pueden diferir no solo en su mediana sino también en su forma.
+
+El procedimiento consiste en:
+
+1. Combinar todas las observaciones y ordenarlas
+
+2. Asignar rangos (1 para el menor valor, 2 para el que le sigue, etc.)
+
+3. Calcular la suma de rangos para cada grupo
+
+4. El estadístico U se deriva de esta suma de rangos
+
+### Hipótesis a contrastar
+
+Para nuestro ejemplo con las variedades de oliva:
+
+- **H₀**: No hay diferencia sistemática entre las variedades (las distribuciones son iguales)
+
+- **H₁**: Existe una diferencia sistemática entre las variedades
+
+### Aplicación de la prueba
+
+```{r mann-whitney}
+test_wilcoxon <- wilcox.test(Aceite ~ Variedad,
+  data = datos,
+  alternative = "two.sided"
+)
+
+# Mostramos los resultados
+print(test_wilcoxon)
+```
+
+
+- El estadístico W = `r test_wilcoxon$statistic`
+
+- El p-valor = `r round(test_wilcoxon$p.value, 4)` < 0.05
+
+- Rechazamos la hipótesis nula al nivel de significación del 5%
+
+Ahora bien, ¿cómo interpretamos correctamente este resultado?
+
+La clave está en observar las distribuciones de ambas variedades. Mirando el boxplot, vemos que las formas son relativamente similares (aunque con diferente dispersión). En este caso, podemos interpretar que el test indica una diferencia significativa en los valores centrales (medianas) de ambas variedades.
+
+Sin embargo, si las distribuciones tuvieran formas muy diferentes (por ejemplo, una bimodal y otra simétrica), solo podríamos concluir que las distribuciones difieren, sin especificar exactamente en qué aspecto difieren.
+
+## Test de la Mediana
+
+El test de la Mediana es otra prueba no paramétrica que específicamente compara las medianas de dos grupos, incluso cuando las distribuciones tienen formas diferentes.
+
+### Fundamento teórico
+
+El procedimiento consiste en:
+
+1. Calcular la mediana común de todos los datos combinados
+
+2. Contar cuántas observaciones de cada grupo están por encima y por debajo de esta mediana común
+
+3. Determinar si la proporción es similar en ambos grupos
+
+### Hipótesis a contrastar
+
+- **H₀**: Las medianas poblacionales son iguales (θ₁ = θ₂)
+
+- **H₁**: Las medianas poblacionales son diferentes (θ₁ ≠ θ₂)
+
+### Aplicación de la prueba
+
+```{r prueba-mediana}
+mediana_comun <- median(datos$Aceite)
+cat("Mediana común:", mediana_comun, "%\n\n")
+
+# Crear tabla de contingencia
+por_encima_arb <- sum(arbequina > mediana_comun)
+por_debajo_arb <- sum(arbequina <= mediana_comun)
+por_encima_car <- sum(carolea > mediana_comun)
+por_debajo_car <- sum(carolea <= mediana_comun)
+
+tabla <- rbind(
+  c(por_debajo_arb, por_encima_arb),
+  c(por_debajo_car, por_encima_car)
+)
+rownames(tabla) <- c("Arbequina", "Carolea")
+colnames(tabla) <- c("≤ Mediana", "> Mediana")
+print(tabla)
+
+test_fisher <- fisher.test(tabla)
+print(test_fisher)
+```
+
+
+- La mediana común es `r mediana_comun` %
+
+- En Arbequina, `r por_encima_arb` de 10 muestras tienen niveles por encima de la mediana común
+
+- En Carolea, `r por_encima_car` de 10 muestras tienen niveles por encima de la mediana común
+
+- El p-valor = `r round(test_fisher$p.value, 4)` < 0.05
+
+- Rechazamos la hipótesis nula
+
+- Existe una diferencia estadísticamente significativa entre las medianas de las dos variedades
+
+A diferencia del test de Mann-Whitney-Wilcoxon, el test de la Mediana se enfoca específicamente en la comparación de las medianas, independientemente de la forma de las distribuciones. Por lo tanto, su interpretación es más directa: las medianas poblacionales de ambas variedades son diferentes.
+
+
+# Caso 4: Test de Kruskal-Wallis (no paramétrico)
+
+## Introducción al caso
+
+En los casos anteriores, abordamos métodos paramétricos (ANOVA) y técnicas para cuando los supuestos no se cumplen, como las transformaciones. Sin embargo, en ocasiones las transformaciones no logran resolver los problemas o, simplemente, preferimos utilizar métodos que no requieran supuestos tan estrictos.
+
+Para este cuarto caso, utilizamos el conjunto de datos `airquality` disponible en R base. Este dataset contiene medidas diarias de calidad del aire en una ciudad entre mayo y septiembre de 1973, incluyendo concentraciones de ozono, radiación solar, velocidad del viento y temperatura.
+
+**Pregunta**: ¿Existen diferencias significativas en los niveles de ozono entre los diferentes meses del año?
+
+```{r explorar-airquality}
+data(airquality)
+
+airquality$Month <- factor(airquality$Month,
+  levels = 5:9,
+  labels = c("Mayo", "Junio", "Julio", "Agosto", "Septiembre")
+)
+
+str(airquality)
+summary(airquality)
+
+# Verificar valores faltantes en ozono
+cat("Número de valores faltantes en Ozono:", sum(is.na(airquality$Ozone)), "\n")
+
+# Eliminar filas con valores NA en Ozono para el análisis
+airquality_completo <- airquality[!is.na(airquality$Ozone), ]
+cat("Número de observaciones después de eliminar NA:", nrow(airquality_completo), "\n")
+
+ggplot(airquality_completo, aes(x = Month, y = Ozone, fill = Month)) +
+  geom_boxplot(alpha = 0.7) +
+  geom_jitter(width = 0.2, alpha = 0.5) +
+  labs(
+    title = "Niveles de ozono por mes",
+    subtitle = "Nueva York, mayo-septiembre 1973",
+    x = "Mes",
+    y = "Ozono (ppb)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none") +
+  scale_fill_manual(values = colores_documento[1:5])
+```
+
+Observando los boxplots, podemos notar características que podrían dificultar el uso de métodos paramétricos:
+
+1. **Asimetría**: Varios meses muestran distribuciones asimétricas con colas hacia la derecha.
+2. **Valores atípicos**: Hay valores atípicos en algunos meses, especialmente en julio y agosto.
+3. **Variabilidad desigual**: La dispersión de los datos parece diferir entre los meses.
+4. **Tamaños de muestra desiguales**: Debido a los valores faltantes, tenemos diferentes cantidades de datos por mes.
+
+## Verificación de supuestos para ANOVA
+
+Antes de decidir utilizar el test de Kruskal-Wallis, verifiquemos si realmente no podemos aplicar un ANOVA estándar.
+
+```{r supuestos-airquality}
+# Ajustamos un modelo ANOVA preliminar para obtener los residuos
+modelo_ozono <- aov(Ozone ~ Month, data = airquality_completo)
+
+# QQ-plot de los residuos
+qqnorm(residuals(modelo_ozono),
+  main = "Gráfico Q-Q de los residuos",
+  col = "#3366CC"
+)
+qqline(residuals(modelo_ozono), col = "red", lwd = 2)
+
+# Histograma de los residuos
+hist(residuals(modelo_ozono),
+  main = "Histograma de residuos",
+  xlab = "Residuos",
+  col = "#3366CC",
+  breaks = 15
+)
+
+# Test de Shapiro-Wilk para los residuos
+test_residuos_ozono <- shapiro.test(residuals(modelo_ozono))
+cat("Test de Shapiro-Wilk para los residuos:\n")
+cat(
+  "W =", round(test_residuos_ozono$statistic, 4),
+  ", p-valor =", format.pval(test_residuos_ozono$p.value, digits = 4), "\n\n"
+)
+
+# Test de Levene para homocedasticidad
+test_levene_ozono <- leveneTest(Ozone ~ Month, data = airquality_completo)
+cat("Test de Levene:\n")
+print(test_levene_ozono)
+
+# Visualizar los residuos vs valores ajustados para detectar patrones
+plot(modelo_ozono, 1, main = "Residuos vs Valores ajustados")
+```
+
+Los resultados confirman que los datos no cumplen con los supuestos del ANOVA:
+
+- **Normalidad**: El gráfico Q-Q y el histograma muestran una clara desviación de la normalidad, con asimetría positiva. El test de Shapiro-Wilk rechaza fuertemente la hipótesis nula de normalidad (p-valor < 0.001).
+  
+- **Homocedasticidad**: El test de Levene rechaza la hipótesis nula de igualdad de varianzas (p-valor < 0.05), indicando heterocedasticidad.
+
+- **Patrón en residuos**: El gráfico de residuos vs valores ajustados muestra un patrón de embudo, otra indicación de que los supuestos no se cumplen.
+
+Aunque podríamos intentar transformaciones como hicimos en el Caso 3, en esta ocasión optaremos por un enfoque no paramétrico, específicamente el test de Kruskal-Wallis, que no requiere los supuestos de normalidad y homocedasticidad.
+
+## Test de Kruskal-Wallis
+
+El test de Kruskal-Wallis es una extensión no paramétrica del ANOVA a un factor. En lugar de comparar medias, compara las distribuciones de los rangos de los valores en los diferentes grupos.
+
+### Fundamento teórico
+
+El test de Kruskal-Wallis se basa en asignar rangos a todas las observaciones (de menor a mayor) y luego comparar los rangos promedio de cada grupo. Si los grupos provienen de poblaciones idénticas, deberíamos esperar que los rangos se distribuyan uniformemente entre los grupos.
+
+El estadístico del test se calcula como:
+
+$$H = \frac{12}{N(N+1)} \sum_{i=1}^{k} \frac{R_i^2}{n_i} - 3(N+1)$$
+
+Donde:
+
+- $N$ es el número total de observaciones
+
+- $k$ es el número de grupos
+
+- $n_i$ es el número de observaciones en el grupo $i$
+
+- $R_i$ es la suma de los rangos en el grupo $i$
+
+Bajo la hipótesis nula, $H$ sigue aproximadamente una distribución chi-cuadrado con $k-1$ grados de libertad.
+
+### Aplicación del test
+
+```{r kruskal-airquality}
+kruskal_resultado <- kruskal.test(Ozone ~ Month, data = airquality_completo)
+print(kruskal_resultado)
+
+# Estadísticas descriptivas por grupo (medianas, más apropiadas para métodos no paramétricos)
+medianas_grupos <- aggregate(Ozone ~ Month, data = airquality_completo, FUN = median)
+medianas_grupos$IQR <- aggregate(Ozone ~ Month,
+  data = airquality_completo,
+  FUN = function(x) IQR(x)
+)$Ozone
+medianas_grupos$n <- aggregate(Ozone ~ Month,
+  data = airquality_completo,
+  FUN = length
+)$Ozone
+medianas_grupos$media_rangos <- aggregate(Ozone ~ Month,
+  data = airquality_completo,
+  FUN = function(x) mean(rank(airquality_completo$Ozone)[airquality_completo$Month == unique(airquality_completo$Month)[which(unique(airquality_completo$Month) == x[1])]])
+)$Ozone
+
+kable(medianas_grupos,
+  col.names = c("Mes", "Mediana (ppb)", "Rango intercuartílico", "n", "Rango promedio"),
+  digits = 1,
+  caption = "Estadísticas descriptivas por mes"
+)
+```
+
+El test de Kruskal-Wallis muestra un estadístico H significativo (p-valor < 0.001), lo que nos permite rechazar la hipótesis nula de que los niveles de ozono tienen la misma distribución en todos los meses. Este resultado concuerda con lo que observamos en los boxplots, donde los meses de verano (julio y agosto) parecen tener niveles de ozono más elevados.
+
+## Comparaciones múltiples no paramétricas
+
+Al igual que con el ANOVA, cuando el test de Kruskal-Wallis es significativo, necesitamos realizar comparaciones post-hoc para identificar qué grupos difieren entre sí. Para esto, utilizaremos el test de Dunn, una prueba no paramétrica para comparaciones múltiples apropiada para seguir a un test de Kruskal-Wallis.
+
+```{r dunn-test}
+if (!requireNamespace("FSA", quietly = TRUE)) {
+  install.packages("FSA")
+}
+library(FSA)
+
+dunn_resultado <- dunnTest(Ozone ~ Month, data = airquality_completo, method = "bonferroni")
+print(dunn_resultado)
+
+comparaciones <- dunn_resultado$res$Comparison
+z_values <- dunn_resultado$res$Z
+p_values <- dunn_resultado$res$P.adj
+
+resultados_dunn <- data.frame(
+  Comparacion = comparaciones,
+  Z = z_values,
+  P_ajustado = p_values,
+  Significativo = p_values < 0.05
+)
+
+kable(resultados_dunn[order(resultados_dunn$P_ajustado), ],
+  col.names = c("Comparación", "Estadístico Z", "P-valor ajustado", "Significativo"),
+  digits = c(0, 2, 4, 0),
+  row.names = FALSE,
+  caption = "Resultados del test de Dunn con ajuste de Bonferroni"
+)
+```
+
+## Visualización de los resultados
+
+Para facilitar la interpretación, visualizaremos los resultados del test de Dunn.
+
+```{r visualizar-dunn}
+meses <- levels(airquality_completo$Month)
+num_meses <- length(meses)
+matriz_significancia <- matrix(NA, nrow = num_meses, ncol = num_meses)
+rownames(matriz_significancia) <- meses
+colnames(matriz_significancia) <- meses
+
+for (i in 1:(num_meses - 1)) {
+  for (j in (i + 1):num_meses) {
+    comparacion <- paste(meses[i], "-", meses[j])
+    if (comparacion %in% comparaciones) {
+      matriz_significancia[i, j] <- p_values[comparaciones == comparacion]
+    } else {
+      comparacion <- paste(meses[j], "-", meses[i])
+      if (comparacion %in% comparaciones) {
+        matriz_significancia[i, j] <- p_values[comparaciones == comparacion]
+      }
+    }
+  }
+}
+
+matriz_df <- as.data.frame(as.table(matriz_significancia))
+names(matriz_df) <- c("Mes1", "Mes2", "p_valor")
+matriz_df <- matriz_df[!is.na(matriz_df$p_valor), ]
+matriz_df$significancia <- ifelse(matriz_df$p_valor < 0.05, "Significativo", "No significativo")
+
+ggplot(matriz_df, aes(x = Mes1, y = Mes2, fill = p_valor)) +
+  geom_tile() +
+  scale_fill_gradient2(
+    low = "#3366CC", high = "#E88471",
+    mid = "white", midpoint = 0.05,
+    limit = c(0, 0.2), na.value = "white",
+    name = "p-valor"
+  ) +
+  geom_text(aes(label = ifelse(p_valor < 0.05, "✓", "✗")),
+    color = "black", size = 5
+  ) +
+  labs(
+    title = "Significancia de las diferencias entre meses",
+    subtitle = "Test de Dunn con ajuste de Bonferroni (✓ = diferencia significativa)"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+## Interpretación de los resultados
+
+El análisis no paramétrico mediante el test de Kruskal-Wallis y las comparaciones post-hoc de Dunn revelan:
+
+1. **Diferencias significativas entre meses**: El test de Kruskal-Wallis (H = `r round(kruskal_resultado$statistic, 2)`, p-valor < 0.001) confirma que existen diferencias significativas en los niveles de ozono entre los diferentes meses.
+
+2. **Patrones estacionales**: Los resultados de las comparaciones múltiples muestran un claro patrón estacional:
+   - Los meses de verano (julio y agosto) presentan niveles de ozono significativamente más altos que mayo, junio y septiembre.
+   - Mayo tiene los niveles más bajos, seguido por septiembre y junio.
+   - Entre julio y agosto no hay diferencias significativas, formando un grupo homogéneo.
+
+3. **Implicaciones para la calidad del aire**: Los mayores niveles de ozono durante julio y agosto sugieren que las condiciones veraniegas (mayor radiación solar, temperaturas más altas) favorecen la formación de ozono troposférico, un contaminante atmosférico asociado con problemas respiratorios.
+
