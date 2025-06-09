@@ -1,0 +1,283 @@
+---
+title: "TP 5: ANOVA"
+author: "Roy Joseph Rimachi Costillas"
+output:
+    html_document:
+        toc: yes
+        code_folding: show
+        toc_float: yes
+        df_print: paged
+        theme: united
+        code_download: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+
+options(repos = c(CRAN = "http://cran.rstudio.com"))
+options(digits = 4)
+
+paquetes_necesarios <- c(
+  "ggplot2",
+  "plotly",
+  "knitr",
+  "shiny",
+  "car",
+  "nortest",
+  "pgirmess",
+  "MASS"
+)
+
+paquetes_faltantes <- paquetes_necesarios[!(
+  paquetes_necesarios %in% installed.packages()[, "Package"]
+)]
+
+if (length(paquetes_faltantes) > 0) {
+  install.packages(paquetes_faltantes)
+}
+
+library(ggpubr)
+library(dplyr)
+library(ggplot2)
+library(plotly)
+library(knitr)
+library(shiny)
+library(car)
+library(nortest)
+library(pgirmess)
+library(MASS)
+```
+
+## Carga de datos 
+```{r}
+set.seed(927)
+
+metodo_a <- c(74, 71, 76, 73, 72, 75)
+metodo_b <- c(82, 85, 83, 87, 84, 86)
+metodo_c <- c(78, 81, 79, 82, 80, 83)
+
+datos_pruebas <- data.frame(
+  Puntaje = c(metodo_a, metodo_b, metodo_c),
+  Metodo = factor(c(
+    rep("tradicional", length(metodo_a)),
+    rep("colaborativo", length(metodo_b)),
+    rep("tecnologico", length(metodo_c))
+  ))
+)
+```
+
+## 1. Análisis exploratorio
+
+1. Calcule para cada método
+    * Media y varianza.
+    * Desviación estándar.
+
+```{r}
+media <- c(mean(metodo_a), mean(metodo_b), mean(metodo_c))
+varianza <- c(var(metodo_a), var(metodo_b), var(metodo_c))
+desviacion <- c(sd(metodo_a), sd(metodo_b), sd(metodo_c))
+
+estadisticas <- data.frame(
+  Lista = c("Método Tradicional", "Método Colaborativo", "Método Tecnológico"),
+  Media = round(media, 2),
+  Varianza = round(varianza, 2),
+  Desviacion_Estandar = round(desviacion, 2)
+)
+knitr::kable(
+  estadisticas,
+  caption =
+    "Medidas Estadísticas de los tres métodos de enseñanza"
+)
+```
+
+2. Construya un diagrama de cajas comparativo para los tres métodos.
+
+```{r}
+ggplot(datos_pruebas, aes(x = Metodo, y = Puntaje, fill = Metodo)) +
+  geom_boxplot(alpha = 0.7) +
+  geom_jitter(width = 0.2, alpha = 0.6) +
+  labs(
+    title = "Puntaje de alumno por método",
+    y = "Puntaje 0-100"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+3. Basándose en las estadísticas descriptivas y el boxplot, formule una hipótesis preliminar sobre qué método podría ser más efectivo. Importante: Justifique su respuesta usando evidencia numérica específica de los cálculos realizados.
+
+Observando el gráfico de cajas y bigotes es notorio que el grupo de alumnos impartidos bajo el **método colaborativo** tienen puntajes mayores en comparación con el método tecnológico y el método tradicional.
+
+El puntaje medio por método ayuda a corroborarlo, teniendo como promedio $84.5$, superior significativamente al método tecnológico (con promedio $80.5$) y el método tradicional (con promedio $73.5$).
+
+
+## 2. Verificación de supuestos
+
+El ANOVA requiere que se cumplan tres supuestos fundamentales. Para cada uno, responda lo siguiente:
+
+### 2.1. Independencia:
+
+*Explique por qué el diseño experimental garantiza (o no) la independencia de las observaciones. Mencione específicamente qué aspectos del protocolo experimental apoyan este supuesto.*
+
+El protocolo o diseño experimental consiste en la asignación aleatoria de variables independientes (factores) sobre unidades de estudio, manteniendo un entorno controlado, para medir los efectos sobre la variable dependiente.
+
+Este protocolo minimiza la interferencia del investigador y controla la influencia de factores extraños, es así como se reduce la correlación entre los resultados observados y se elimina posibles sesgos, cumpliendo el supuesto de independencia.
+
+### 2.2. Normalidad:
+
+  - *Verifique la normalidad de cada una de las distribuciones mediante Shapiro-Wilk.*
+  - *Ajuste el modelo ANOVA y extraiga los residuos.*
+  - *Construya un gráfico Q-Q de los residuos y también pruebe normalidad mediante Shapiro-Wilk.*
+  - *Interprete los resultados de los tests usando un $\alpha = 0.05$*
+
+```{r normalidad_test}
+for (i in unique(datos_pruebas$Metodo)) {
+  test <- shapiro.test(datos_pruebas$Puntaje[datos_pruebas$Metodo == i])
+
+  cat(
+    "Método", i, ": W =", round(test$statistic, 4),
+    ", p-valor =", round(test$p.value, 4), "\n"
+  )
+}
+```
+
+Podemos observar que los resultados de la prueba de Shapiro-Wilk presentan valores mayores a $0.05$. Por lo tanto, no se rechaza la hipótesis de normalidad y podemos asumir que las distribuciones tienen una distribución normal.
+
+```{r anova}
+modelo_anova <- aov(Puntaje ~ Metodo, data = datos_pruebas)
+residuos <- residuals(modelo_anova)
+
+qqnorm(residuos,
+  main = "Gráfico Q-Q de los residuos",
+  col = "#3366CC"
+)
+qqline(residuos, col = "red", lwd = 2)
+```
+
+```{r}
+test_residuos <- shapiro.test(residuos)
+cat(
+  "\nTest de Shapiro-Wilk para los residuos:\n W =", round(test_residuos$statistic, 4),
+  ", p-valor =", round(test_residuos$p.value, 4), "\n"
+)
+```
+
+El resultado para la prueba de Shapiro-Wilk de los residuos **también** dío como resultado un p-valor que supero el umbral de $0.05$, índicando así que se cumple el supuesto de normalidad.
+
+### 2.3. Homocedasticidad:
+
+  - *Aplique la prueba de Levene.*
+  - *Interprete el resultado usando $\alpha = 0.05$*
+
+```{r levene} 
+test_levene <- leveneTest(Puntaje ~ Metodo, data = datos_pruebas)
+print(test_levene)
+```
+
+Con un índice de significancia $\alpha = 0.05$, y con un p-valor $p = 1$ se concluye que existe homocedasticidad entre las variables.
+
+## 3. Análisis de varianza
+
+### 3.1. Planteamiento de hipótesis
+
+*Plantee formalmente las hipótesis nula y alternativa para este problema.*
+
+  - $H_0$: todas las medias son iguales ($\mu_{tecnologico} = \mu_{tradicional} = \mu_{colaborativo}$)
+  - $H_1$: al menos una media es diferente.
+
+### 3.2. Pregunta conceptual
+
+*Explique con sus propias palabras por que no es apropiado realizar tres pruebas $t$ independientes (Tradicional vs Colaborativo, Tradicional vs Tecnológico, Colaborativo vs Tecnológico) . Mencione específicamente el concepto de inflación del error Tipo I.*
+
+Cada prueba independiente tendría un nivel de significancia de $\alpha = 0.05$. El nivel de significancia representa la probabilidad que existe en la prueba de obtener un error de tipo I, es decir, rechazar la hipótesis nula cuando es verdadera. Por lo tanto, con tres o más pruebas independientes la probabilidad de cometer el error de tipo I aumenta lo cual incrementaría el riesgo de obtener conclusiones incorrectas.
+
+Por otro lado, la prueba de ANOVA considera la existencia de varios sub grupos dentro del conjunto de datos y controla el nivel de significancia total del análisis. Esto permite preservar el nivel de significancia en $\alpha = 0.05$, evitando así la inflación del error de tipo I.
+
+### 3.3. Interpretación del estadístico F 
+
+*El estadístico F se calcula como $\frac{MC_{entre}}{MC_{dentro}}$. Explique que representa cada componente de esta razón y por que valores grandes de F sugieren diferencias entre grupos.*
+
+El numerador $MC_{entre}$, o media cuadrática entre grupos, representa la distancia entre los grupos; por otro lado, el denominador $MC_{dentro}$, o media cuadrática dentro de los grupos, representa la diferencia de cada registro con respecto de su media grupal o la varianza interna de cada grupo.
+
+Un valor grande de F indicaría que el valor del **numerador** es mayor que el del **denominador**, lo cual sugiere que los grupos tienen un rango de valores diferentes.
+
+### 3.4. Determine el valor crítico
+
+*Con $\alpha = 0.05$, determine el valor crítico de F y tome una decisión sobre las hipótesis planteadas*
+
+```{r}
+tabla_anova <- summary(modelo_anova)
+print(tabla_anova)
+```
+
+```{r}
+f_critico <- qf(p = 0.95, df1 = 2, df2 = 15)
+f_critico
+```
+
+#### Interpretación
+De los resultados obtenidos podemos observar que el f calculado es mayor al valor del f critico, lo cual indicaría que se debe rechazar la hipótesis nula. Es decir que existen diferencias significativas de la media de los puntajes para los diferentes métodos de enseñanza utilizados.
+
+## 4. Comparaciones Post-hoc
+
+### 4.1. Prueba de Tukey HSD
+*Si el ANOVA resultó significativo, aplique la prueba de Tukey HSD para determinar qué pares de métodos difieren significativamente.*
+
+```{r}
+tukey_resultado <- TukeyHSD(modelo_anova)
+print(tukey_resultado)
+```
+
+```{r}
+tukey_df <- as.data.frame(tukey_resultado$Metodo)
+tukey_df$comparacion <- rownames(tukey_df)
+
+tukey_df <- tukey_df[order(tukey_df$diff), ]
+
+ggplot(tukey_df, aes(x = comparacion, y = diff)) +
+  geom_point(size = 3, color = "#3366CC") +
+  geom_errorbar(aes(ymin = lwr, ymax = upr), width = 0.2, color = "#3366CC", linewidth = 1) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(
+    title = "Diferencias entre medias de los métodos (Tukey HSD)",
+    x = "Comparación",
+    y = "Diferencia en puntaje"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, face = "bold"))
+```
+
+#### Interpretación
+Existen diferencias significativas entre los resultados de los diferentes métodos, y dentro de ellos la diferencia más relevante se encuentra entre el **método tradicional** y **método colaborativo** con una diferencia de $11$.
+
+
+### 4.2. Pregunta de aplicación
+
+*Suponga que encuentra que el Método Colaborativo es significativamente superior a los otros dos, pero la diferencia promedio es de solo 2 puntos. Discuta si esta diferencia es estadísticamente significativa vs prácticamente importante para el contexto educativo.*
+
+
+Una diferencia promedio de 2 en una escala de 0 a 100, solo representaría un 2% de impacto; por ende, el resultado no podría considerarse practicamente importante en el contexto educativo. Pero si hablamos de una escala diferente de notas como 0 a 10 o 0 a 20, el resultado sería más importante debido a que el impacto sería más grande.
+
+## 5. Análisis critico
+
+### 5.1. Limitaciones del estudio:
+
+*Identifique al menos tres limitaciones de este diseño experimental que podrían afectar la validez externa de los resultados.*
+
+  - Regularmente los resultados se ajustan a las condiciones de donde se realiza el estudio, sería muy dificil generalizar los resultados de un método si solo se aplicara a un determinado grupo de estudiantes de un determinado centro de estudios.
+  - En el contexto de estudiantes con diferentes metodos de estudio debería validarse que tan controlado esta el experimento, y que realmente todos los sujetos se encuentran en las mismas condiciones. Esto no parece realista, puesto que no se puede garantizar todos los posibles factores externos que influyen en los estudiantes puedan ser controlados.
+  - El periodo de tiempo en el cual se aplica el experimento también podría afectar su validez, en el caso de los puntajes con respecto a los métodos de enseñanza podría cambiar dependiendo de si se realizo el estudio en un periodo corto o largo.
+
+### 5.2. Pregunta metodológica 
+
+*Si uno de los grupos hubiera mostrado un outlier extremo (por ejemplo, un puntaje de 45), describa dos estrategias diferentes para abordar esta situación y las implicaciones de cada una.*
+
+- Una estrategía podría ser remover el valor atípico, pero implicaría perder información. ¿Es esta una estrategia valida para estudios de este tipo?
+- Podriamos transformar los datos, primero utilizando la técnica Box-Cox para determinar que tranformación utilizar. 
+
+### 5.3. Pregunta personal 
+
+*¿Hay algo que te haya llamado la atención en los datos o resultados? Es decir, ¿algo que consideras inusual o te genera alguna sospecha sobre la veracidad de los datos?*
+
+- Las varianzas de los sub-grupos son exactamente iguales, lo cual da una sensación de que los datos no son veridicos. Supongo que esto influyo en obtener un resultado de $1$ en la prueba de homocedasticidad.
+- El gráfico QQ plot de los residuos tiene una distribución extraña, puesto que los puntos parecen estar distribuido en niveles.
