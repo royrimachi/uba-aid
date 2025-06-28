@@ -1,0 +1,1370 @@
+---
+title: "Problemas de clasificación"
+subtitle: "Regresión logística, SVM y KNNs"
+author: "Dr. Franco Marsico"
+date: "`r Sys.Date()`"
+output: 
+  html_document:
+    toc: true
+    toc_float: true
+    theme: cosmo
+    highlight: tango
+---
+
+```{r setup2, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 6)
+library(ggplot2)
+library(dplyr)
+library(knitr)
+library(broom)
+library(scales)
+library(gridExtra)
+library(tidyr)
+
+theme_science <- function() {
+  theme_minimal() +
+  theme(
+    panel.background = element_rect(fill = "white", color = NA),
+    panel.grid.major = element_line(color = "grey92", size = 0.5),
+    panel.grid.minor = element_line(color = "grey96", size = 0.25),
+    plot.title = element_text(size = 16, face = "bold", color = "grey20", hjust = 0),
+    plot.subtitle = element_text(size = 12, color = "grey40", hjust = 0, margin = margin(b = 15)),
+    axis.title = element_text(size = 11, face = "bold", color = "grey20"),
+    axis.text = element_text(size = 9, color = "grey30"),
+    legend.title = element_text(size = 10, face = "bold", color = "grey20"),
+    legend.text = element_text(size = 9, color = "grey30"),
+    legend.position = "bottom",
+    plot.margin = margin(t = 20, r = 20, b = 20, l = 20),
+    axis.line = element_line(color = "grey20", size = 0.5),
+    axis.ticks = element_line(color = "grey20", size = 0.4),
+    strip.text = element_text(size = 10, face = "bold", color = "grey20"),
+    strip.background = element_rect(fill = "grey95", color = "grey80")
+  )
+}
+
+colores <- c(
+  azul = "#2E86AB",
+  rojo = "#E63946", 
+  verde = "#06D6A0",
+  naranja = "#F77F00",
+  gris = "#6C757D",
+  azul_claro = "#A8DADC"
+)
+
+set.seed(123)
+```
+
+# Introducción
+
+En muchas disciplinas, necesitamos **clasificar** individuos en categorías claramente definidas. Por ejemplo:
+
+- Enfermo o sano.
+
+- Sospechoso o no sospechoso.
+
+- Oficialista u opositor.
+
+La clasificación se realiza observando diversas variables o características del individuo. Existen varios métodos estadísticos para realizar esta tarea, siendo uno de los más utilizados la **regresión logística**. 
+
+Más recientemente, se comenzó a popularizar el uso de métodos como **K-Nearest Neighbors (KNN)** y **Suport Vector Machines (SVM)**.
+
+## Definamos: ¿Qué significa clasificar?
+
+Clasificar significa asignar individuos u observaciones a categorías preestablecidas basándonos en características observadas. Matemáticamente, esto implica encontrar una función de clasificación $f(x)$:
+
+\[
+f(x_i) = \begin{cases}
+1 & \text{si el individuo pertenece a la categoría de interés}\\[5pt]
+0 & \text{si el individuo no pertenece a esa categoría}
+\end{cases}
+\]
+
+Por ejemplo, podríamos tener:
+
+- 1 si una persona tiene una enfermedad específica.
+
+- 0 si no tiene esa enfermedad.
+
+## El problema conceptual de la clasificación
+
+En teoría, podríamos querer una función de clasificación que siempre sea exacta. Sin embargo, en la práctica, las decisiones de clasificación suelen poseer incertidumbre, como todo. 
+
+Esto ocurre porque las variables observadas pueden tener limitaciones de medición que hacen que no siempre sea posible una clasificación perfecta.
+
+Por eso, en lugar de simplemente clasificar, suele resultar muy útil calcular la **probabilidad** de que una observación pertenezca a una categoría (regresión).
+
+Esto permite evaluar qué tan segura es nuestra decisión. Además, evaluar esta probabilidad es muy útil en otras aplicaciones, por ejemplo cuando se quiere hacer **inferencia**, como veremos en nuestros ejemplos acerca de la efectividad de vacunas.
+
+## Probabilidad y regresión logística
+
+Matemáticamente, la probabilidad de pertenecer a la categoría de interés se expresa como:
+
+\[
+P(Y = 1 \mid X) = p, \quad \text{donde } 0 \leq p \leq 1
+\]
+
+Acá:
+
+- $Y = 1$ indica que la observación pertenece a la categoría de interés.
+
+- $X$ representa el conjunto de características observadas.
+
+- $p$ es la probabilidad estimada.
+
+Existen varias técnicas que nos permiten abordar este problema de clasificación.
+
+## ¿Por qué no usar regresión lineal?
+
+Puede ser interesante preguntarse por qué tenemos que acudir a otros modelos para abordar el problema de clasificación. 
+Veamos que pasa si lo enfocamos utilizando una regresión lineal: 
+
+### ¿Aprobar depende linealmente de las horas estudiadas?
+
+Imaginemos que queremos predecir si un estudiante va a aprobar o no un examen según las horas que estudió. La variable respuesta es binaria:
+
+- **1** significa que aprobó.
+
+- **0** significa que reprobó.
+
+Veamos qué pasa si usamos una regresión lineal:
+
+```{r ejemplo-lineal, fig.width=12, fig.height=6}
+library(ggplot2)
+
+horas <- c(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+aprobar <- c(0, 0, 0, 1, 0, 1, 1, 1, 1, 1)
+
+datos <- data.frame(horas = horas, aprobar = aprobar)
+
+modelo_lineal <- lm(aprobar ~ horas, data = datos)
+horas_pred <- seq(0, 11, by = 0.1)
+predicciones <- predict(modelo_lineal, data.frame(horas = horas_pred))
+
+datos_pred <- data.frame(horas = horas_pred, predicciones = predicciones)
+
+r_cuadrado <- summary(modelo_lineal)$r.squared
+intercepto <- coef(modelo_lineal)[1]
+pendiente <- coef(modelo_lineal)[2]
+ecuacion <- paste0("y = ", round(pendiente, 3), "x + ", round(intercepto, 3))
+
+ggplot() +
+  annotate("rect", xmin = 0, xmax = 11, ymin = -0.2, ymax = 0, 
+           alpha = 0.1, fill = "red") +
+  annotate("rect", xmin = 0, xmax = 11, ymin = 1, ymax = 1.2, 
+           alpha = 0.1, fill = "red") +
+  
+  geom_line(data = datos_pred, aes(x = horas, y = predicciones), 
+            color = "#e74c3c", size = 2) +
+  
+  geom_point(data = datos, aes(x = horas, y = aprobar), 
+             color = "#2c3e50", size = 5) +
+  
+  geom_hline(yintercept = c(0, 1), linetype = "dashed", 
+             color = "gray50", size = 0.8) +
+  
+  annotate("text", x = 1, y = 1.1, label = ecuacion, 
+           color = "#2c3e50", size = 3.5) +
+  annotate("text", x = 1, y = 1.05, label = paste0("R² = ", round(r_cuadrado, 3)), 
+           color = "#2c3e50", size = 3.5) +
+  
+  scale_x_continuous(breaks = 0:11, limits = c(0, 11)) +
+  scale_y_continuous(breaks = seq(-0.2, 1.2, 0.2), limits = c(-0.2, 1.2)) +
+  
+  labs(
+    title = "Regresión lineal con variable binaria",
+    x = "Horas de estudio",
+    y = "Probabilidad de aprobar"
+  ) +
+  
+  theme_minimal() +
+  theme(
+    plot.title = element_text(size = 20, color = "#2c3e50"),
+    axis.title = element_text(size = 20, color = "#2c3e50"),
+    axis.text = element_text(size = 20, color = "#2c3e50"),
+    panel.grid.minor = element_blank()
+  )
+```
+
+#### ¿Cuáles son los problemas que se ven en esta gráfica?
+
+1. **Predicciones imposibles**: La regresión lineal puede predecir probabilidades negativas o mayores a 1, algo que no tiene sentido.
+
+2. **Linealidad inapropiada**: La relación entre las horas estudiadas y aprobar suele no ser estrictamente lineal. Normalmente, aumentar las horas mejora la probabilidad de aprobar, pero no siempre de manera constante o lineal.
+
+3. **Errores no normales**: La regresión lineal asume errores distribuidos normalmente, lo que no aplica cuando la respuesta es binaria (solo 0 o 1).
+
+## Una posible solución: Función logística
+
+Para abordar este problema necesitamos una función que:
+
+- Transforme cualquier valor en una probabilidad válida (0 a 1)
+
+- Tenga forma de "S" 
+
+- Sea matemáticamente manejable
+
+**La función logística** cumple todos estos requisitos:
+
+$$p = \frac{1}{1 + e^{-x}}$$
+
+```{r regresion-logistica, fig.width=12, fig.height=6}
+library(ggplot2)
+
+horas <- c(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+aprobar <- c(0, 0, 0, 1, 0, 1, 1, 1, 1, 1)
+datos <- data.frame(horas = horas, aprobar = aprobar)
+
+modelo_logistico <- glm(aprobar ~ horas, data = datos, family = binomial)
+
+horas_pred <- seq(0, 11, by = 0.1)
+predicciones <- predict(modelo_logistico, data.frame(horas = horas_pred), type = "response")
+datos_pred <- data.frame(horas = horas_pred, predicciones = predicciones)
+
+ggplot() +
+  geom_line(data = datos_pred, aes(x = horas, y = predicciones), 
+            color = "#3498db", size = 2) +
+  
+  geom_point(data = datos, aes(x = horas, y = aprobar), 
+             color = "#2c3e50", size = 5) +
+  
+  scale_x_continuous(breaks = 0:11, limits = c(0, 11)) +
+  scale_y_continuous(breaks = seq(0, 1, 0.2), limits = c(0, 1)) +
+  
+  labs(
+    title = "Regresión logística",
+    x = "Horas de estudio",
+    y = "Probabilidad de aprobar"
+  ) +
+  
+  theme_minimal() +
+  theme(
+    plot.title = element_text(size = 20, color = "#2c3e50"),
+    axis.title = element_text(size = 20, color = "#2c3e50"),
+    axis.text = element_text(size = 20, color = "#2c3e50"),
+    panel.grid.minor = element_blank()
+  )
+```
+
+# Caso 0: Algunos conceptos previos
+
+###  Odds (chances)
+
+En lugar de probabilidades, a veces es más intuitivo pensar en **odds** (chances):
+
+$$\text{Odds} = \frac{p}{1-p}$$
+
+**Interpretación práctica:**
+
+- Probabilidad 50% → Odds = 1 (1:1, "equilibrado")
+
+- Probabilidad 80% → Odds = 4 (4:1, "4 veces más probable que ocurra" el evento p)
+
+- Probabilidad 20% → Odds = 0.25 (1:4, "4 veces más probable que NO ocurra" el evento p)
+
+
+## Odds Ratio (OR)
+
+Para comparar dos grupos, usamos el **Odds Ratio**:
+
+$$\text{OR} = \frac{\text{Odds}_{\text{expuesto}}}{\text{Odds}_{\text{no expuesto}}}$$
+
+**Interpretación:**
+
+- OR = 1: No hay diferencia entre grupos
+
+- OR > 1: Mayor riesgo en el grupo expuesto
+
+- OR < 1: Menor riesgo (efecto protector)
+
+```{r odds-ratio-ejemplo}
+# Ejemplo práctico: Fumar y cáncer de pulmón
+# Datos hipotéticos
+fumadores <- data.frame(
+  grupo = c("Fumador", "Fumador", "No Fumador", "No Fumador"),
+  cancer = c("Sí", "No", "Sí", "No"),
+  n = c(85, 15, 10, 90)
+)
+
+# Calcular odds
+odds_fumador <- 85/15  # 5.67
+odds_no_fumador <- 10/90  # 0.11
+odds_ratio <- odds_fumador / odds_no_fumador  # 51
+
+# Crear tabla visual
+kable(fumadores, caption = "Ejemplo: Relación Fumar-Cáncer")
+```
+
+En este ejemplo:
+
+- **Odds Fumador**: 85/15 = 5.67
+
+- **Odds No Fumador**: 10/90 = 0.11  
+
+- **Odds Ratio**: 5.67/0.11 = 51
+
+**Interpretación**: Los fumadores tienen 51 veces más probabilidad de desarrollar cáncer de pulmón que los no fumadores.
+
+# Caso 1: Efectividad de una vacuna 
+
+Antes de empezar, la regresión logística es técnicamente regresión (calcula probabilidades continuas) aplicada a un problema de clasificación (variable binaria: hospitalizado/no hospitalizado). 
+
+En efectividad de vacunas, las probabilidades calculadas se utilizan para comparar las chances de hospitalización por una enfermedad dada entre vacunados versus no vacunados, y los odds ratios resultantes permiten calcular directamente la efectividad vacunal como VE = (1 - OR) × 100. 
+
+Cuando la efectividad se calcula una vez comenzada la campaña, a este tipo de estudios se los conoce como "de fase IV", o estudios en el mundo real. Son particularmente difíciles:
+
+- [Efectividad de la vacuna Sputnik-V contra Covid-19 en Argentina](https://www.thelancet.com/journals/eclinm/article/PIIS2589-5370(21)00406-5/fulltext)
+
+- [Efectividad de vacunas contra Covid-19 (variante Omicron)](https://www.thelancet.com/journals/lanam/article/PIIS2667-193X(23)00181-3/fulltext)
+
+- [Efectividad de vacunas contra Covid-19 (pediatricos)](https://www.thelancet.com/journals/lanam/article/PIIS2667-193X(22)00133-8/fulltext)
+
+
+
+## El problema
+
+Un estudio evalúa la efectividad de una vacuna para prevenir hospitalizaciones por enfermedad respiratoria. Se siguieron 800 personas durante 6 meses una vez comenzada la campaña de vacunación. 
+
+La **pregunta** acá es: ¿La vacuna reduce significativamente el riesgo de hospitalización?
+
+## Los datos
+
+Veamos un poco los datos del experimento
+
+```{r datos-caso1}
+set.seed(123)
+n <- 800
+
+vacunado <- rbinom(n, 1, 0.6)
+
+prob_hospitalizacion <- ifelse(vacunado == 1, 0.04, 0.15)
+hospitalizado <- rbinom(n, 1, prob_hospitalizacion)
+
+datos <- data.frame(
+  vacunado = vacunado,
+  vacunado_factor = factor(vacunado, levels = c(0, 1), labels = c("No Vacunado", "Vacunado")),
+  hospitalizado = hospitalizado,
+  hospitalizado_factor = factor(hospitalizado, levels = c(0, 1), labels = c("No Hospitalizado", "Hospitalizado"))
+)
+
+tabla_2x2 <- table(datos$vacunado_factor, datos$hospitalizado_factor)
+print(addmargins(tabla_2x2))
+
+```
+
+
+Lo graficamos también:
+
+```{r}
+datos %>%
+  count(vacunado_factor, hospitalizado_factor) %>%
+  group_by(vacunado_factor) %>%
+  mutate(proporcion = n / sum(n), porcentaje = round(proporcion * 100, 1)) %>%
+  ggplot(aes(x = vacunado_factor, y = proporcion, fill = hospitalizado_factor)) +
+  geom_col(alpha = 0.8, width = 0.7) +
+  geom_text(aes(label = paste0(porcentaje, "%(n=", n, ")")), 
+            position = position_stack(vjust = 0.5), 
+            color = "white", fontface = "bold", size = 4) +
+  scale_fill_manual(values = c("No Hospitalizado" = colores[["verde"]], 
+                              "Hospitalizado" = colores[["rojo"]]),
+                   name = "Resultado") +
+  scale_y_continuous(labels = percent_format()) +
+  labs(title = "Distribución de Hospitalizaciones por Estado de Vacunación",
+       x = "Estado de Vacunación", y = "Proporción") +
+  theme_science()
+```
+
+
+## Cálculo manual de Odds Ratio
+
+Dado que es un problema sencillo, de juguete, vamos a abordarlo mediante calculos manuales (o sea en R, sin aplicar modelo):
+
+```{r calculo-manual}
+a <- tabla_2x2[2,2]  # Vacunado, Hospitalizado
+b <- tabla_2x2[2,1]  # Vacunado, No Hospitalizado  
+c <- tabla_2x2[1,2]  # No Vacunado, Hospitalizado
+d <- tabla_2x2[1,1]  # No Vacunado, No Hospitalizado
+
+odds_vacunado <- a / b
+odds_no_vacunado <- c / d
+odds_ratio_manual <- odds_vacunado / odds_no_vacunado
+
+```
+
+
+```{r}
+cat("Odds en vacunados:", round(odds_vacunado, 4), "\n")
+```
+
+
+```{r}
+cat("Odds en no vacunados:", round(odds_no_vacunado, 4), "\n")
+```
+
+
+```{r}
+cat("Odds Ratio:", round(odds_ratio_manual, 3), "\n")
+```
+
+Además, podemos calcular lo que se conoce como "efectividad", y es lo que se suele reportar por su mayor impacto comunicacional y su facilidad de interpretación:
+
+```{r}
+efectividad <- (1 - odds_ratio_manual) * 100
+
+cat("Efectividad de la vacuna:", round(efectividad, 1), "%\n")
+```
+
+Ahora bien, también podemos abordar este problema mediante un regresión logística.
+
+## Abordaj por regresión logística
+
+En este caso la función logística será util para obtener dichas probabilidades, mediante una regresión, y utilizarlas para el cálculo de odds ratios. Primero podemos plantear hipótesis:
+
+**Hipótesis:**
+
+- H₀: La vacunación no afecta el riesgo (OR = 1)
+
+- H₁: La vacunación reduce el riesgo (OR < 1)
+
+**Modelo:** $\text{logit}(p) = \beta_0 + \beta_1 \times \text{x}$
+
+En un modelo logit, modelamos la probabilidad de un evento como:
+
+$ \text log(\frac{p}{1 - p}) = β₀ + β₁ \cdot Vacunado $
+
+ Donde:
+
+ - p es la probabilidad del evento
+
+ - β₀ es el intercepto (log-odds cuando x = 0)
+
+ - β₁ es el coeficiente asociado a la variable x
+
+ Para interpretar los coeficientes:
+
+ 1. Odds = exp(β) → representa las probabilidades relativas.
+
+ 2. Probabilidad = exp(β) / (1 + exp(β)) → se obtiene desde los odds.
+
+ 3. Odds Ratio (OR) = exp(β₁) → compara las odds entre categorías.
+
+ 4. Efectividad = (1 - OR) × 100 → útil cuando OR < 1 (protección).
+
+
+## Asunciones del modelo
+
+1. Variable respuesta binaria
+
+2. Observaciones independientes
+
+3. Tamaño muestral adecuado (>10 eventos por variable)
+
+```{r verificacion-asunciones}
+cat("VERIFICACIÓN DE ASUNCIONES:\n Eventos totales:", sum(datos$hospitalizado), "\n Variables predictoras: 1\n Eventos por variable:", sum(datos$hospitalizado), "✓\n")
+```
+
+## Ajuste del modelo
+
+
+
+```{r modelo-caso1}
+# Ajustar regresión logística
+modelo1 <- glm(hospitalizado ~ vacunado, data = datos, family = binomial)
+
+# Mostrar resultados
+summary(modelo1)
+```
+
+```{r}
+# Tabla de coeficientes con OR
+coef_tabla <- tidy(modelo1, conf.int = TRUE, exponentiate = TRUE)
+print(kable(coef_tabla, digits = 3,
+            col.names = c("Variable", "OR", "SE", "z", "p-valor", "IC 95% Inf", "IC 95% Sup")))
+
+```
+
+
+
+## Interpretación
+
+```{r interpretacion-caso1}
+coef_modelo <- coef(modelo1)
+or_modelo <- exp(coef_modelo[2])
+ic_or <- exp(confint(modelo1))[2,]
+```
+
+```{r}
+cat("INTERPRETACIÓN:\n 1. Intercepto (β₀):", round(coef_modelo[1], 3), "\n Probabilidad en no vacunados:", round(plogis(coef_modelo[1]) * 100, 1), "%\n\n")
+```
+
+```{r}
+cat("2. Coeficiente vacunación (β₁):", round(coef_modelo[2], 3), "\n OR:", round(or_modelo, 3), "\n IC 95%: [", round(ic_or[1], 3), ",", round(ic_or[2], 3), "]\n Efectividad:", round((1 - or_modelo) * 100, 1), "%\n\n")
+```
+
+```{r}
+cat("3. Verificación con cálculo manual:\n  OR manual:", round(odds_ratio_manual, 3), "\n OR modelo:", round(or_modelo, 3), "\n Coinciden perfectamente ✓\n")
+```
+
+
+## Predicciones
+
+```{r predicciones-caso1}
+nuevos_datos <- data.frame(vacunado = c(0, 1))
+predicciones <- predict(modelo1, newdata = nuevos_datos, type = "response")
+
+resultados <- data.frame(
+  Grupo = c("No Vacunado", "Vacunado"),
+  Probabilidad = round(predicciones, 4),
+  Porcentaje = paste0(round(predicciones * 100, 1), "%")
+)
+
+print(kable(resultados, caption = "Probabilidades predichas de hospitalización"))
+
+```
+
+```{r}
+cat("\nINTERPRETACIÓN CLÍNICA:\n Riesgo no vacunados:", round(predicciones[1] * 100, 1), "%\n Riesgo vacunados:", round(predicciones[2] * 100, 1), "%\n Reducción absoluta:", round((predicciones[1] - predicciones[2]) * 100, 1), "puntos porcentuales\n")
+
+```
+
+# Caso 2: Incluyendo co-variables
+
+Ahora bien, vamos a un segundo caso. En un estudio de efectividad de una vacuna en el mundo real se recolectaron datos de 1000 personas durante 6 meses. Además de registrarse las enfermedades, se conoce el sexo biológico de los participantes.
+
+**Pregunta clave:** ¿Qué pasa si analizamos los datos sin considerar el sexo como variable confusora?
+
+## Simulando datos 
+
+Creamos datos que reflejan patrones conocidos de la pandemia:
+
+```{r datos-realistas}
+set.seed(456)  
+n <- 1000
+
+sexo <- rbinom(n, 1, 0.5)
+
+prob_vacuna <- ifelse(sexo == 0, 0.75, 0.45)  # 0=Mujer, 1=Hombre
+vacunado <- rbinom(n, 1, prob_vacuna)
+
+beta0_real <- -3.2    
+beta1_real <- -1.4    
+beta2_real <- 1.6     
+
+logit_p <- beta0_real + beta1_real * vacunado + beta2_real * sexo
+prob_hospitalización <- 1 / (1 + exp(-logit_p))
+hospitalizado <- rbinom(n, 1, prob_hospitalización)
+
+datos <- data.frame(
+  sexo = sexo,
+  sexo_etiqueta = factor(sexo, levels = c(0, 1), labels = c("Mujer", "Hombre")),
+  vacunado = vacunado,
+  vacuna_etiqueta = factor(vacunado, levels = c(0, 1), labels = c("No Vacunado", "Vacunado")),
+  hospitalizado = hospitalizado
+)
+
+tabla_vacunacion <- datos %>%
+  group_by(sexo_etiqueta) %>%
+  summarise(
+    n = n(),
+    vacunados = sum(vacunado),
+    porcentaje_vacunados = round(vacunados/n * 100, 1)
+  )
+
+print(kable(tabla_vacunacion, 
+            col.names = c("Sexo", "Total", "Vacunados", "% Vacunados")))
+```
+
+## Explorando los datos: Tabla cruzada
+
+```{r tabla-descriptiva}
+tabla_completa <- datos %>%
+  group_by(sexo_etiqueta, vacuna_etiqueta) %>%
+  summarise(
+    total = n(),
+    hospitalizados = sum(hospitalizado),
+    tasa = round(hospitalizados/total * 100, 1),
+    .groups = 'drop'
+  )
+
+print(kable(tabla_completa, 
+            col.names = c("Sexo", "Estado Vacunal", "Total", "Hospitalizados", "Tasa %")))
+```
+
+```{r}
+tabla_simple <- datos %>%
+  group_by(vacuna_etiqueta) %>%
+  summarise(
+    total = n(),
+    hospitalizados = sum(hospitalizado),
+    tasa = round(hospitalizados/total * 100, 1)
+  )
+
+print(kable(tabla_simple, 
+            col.names = c("Estado Vacunal", "Total", "Hospitalizados", "Tasa %")))
+
+```
+
+
+## Visualización
+
+```{r visualizacion2}
+# Gráfico que muestra el problema de confusión
+datos %>%
+  count(sexo_etiqueta, vacuna_etiqueta, hospitalizado) %>%
+  group_by(sexo_etiqueta, vacuna_etiqueta) %>%
+  mutate(proporcion = n / sum(n)) %>%
+  filter(hospitalizado == 1) %>%
+  ggplot(aes(x = vacuna_etiqueta, y = proporcion, fill = sexo_etiqueta)) +
+  geom_col(position = "dodge", alpha = 0.8, width = 0.7) +
+  geom_text(aes(label = paste0(round(proporcion * 100, 1), "%")), 
+            position = position_dodge(width = 0.7), vjust = -0.5,
+            fontface = "bold", size = 3.5) +
+  scale_fill_manual(values = c("Mujer" = colores[["azul"]], 
+                              "Hombre" = colores[["naranja"]]),
+                   name = "Sexo") +
+  scale_y_continuous(labels = percent_format(), limits = c(0, 0.25)) +
+  labs(title = "Tasas de Hospitalización",
+       x = "Estado de Vacunación", y = "Tasa de Hospitalización") +
+  theme_science()
+```
+
+## Análisis 1: Modelo simple
+
+Analicemos primero SIN considerar el sexo:
+
+```{r modelo-simple}
+modelo_simple <- glm(hospitalizado ~ vacunado, data = datos, family = binomial)
+
+coef_simple <- coef(modelo_simple)
+or_simple <- exp(coef_simple)
+ic_simple <- exp(confint(modelo_simple))
+
+```
+
+```{r}
+cat("MODELO SIMPLE:\n Ecuación: logit(p) =", round(coef_simple[1], 3), "+", round(coef_simple[2], 3), "× Vacunado\n\n \n Odds Ratio de la vacuna:", round(or_simple[2], 3), "\n IC 95%: [", round(ic_simple[2,1], 3), ",", round(ic_simple[2,2], 3), "]\n")
+
+```
+
+```{r}
+efectividad_simple <- (1 - or_simple[2]) * 100
+cat("Efectividad aparente:", round(efectividad_simple, 1), "%\n\n")
+```
+
+```{r}
+
+summary_simple <- summary(modelo_simple)
+cat("p-valor:", formatC(summary_simple$coefficients[2,4], format = "e", digits = 3), "\n")
+
+```
+
+
+## Análisis 2: Modelo ajustado
+
+Ahora incluyamos el sexo como covariable:
+
+```{r modelo-ajustado}
+modelo_ajustado <- glm(hospitalizado ~ vacunado + sexo, data = datos, family = binomial)
+
+coef_ajustado <- coef(modelo_ajustado)
+or_ajustado <- exp(coef_ajustado)
+ic_ajustado <- exp(confint(modelo_ajustado))
+```
+
+```{r}
+cat("MODELO AJUSTADO POR SEXO (CORRECTO):\n Ecuación: logit(p) =", round(coef_ajustado[1], 3), "+", round(coef_ajustado[2], 3), 
+    "× Vacunado +", round(coef_ajustado[3], 3), "× Sexo\n\n")
+
+```
+
+```{r}
+cat("1. EFECTO DE LA VACUNA (ajustado por sexo):\n OR:", round(or_ajustado[2], 3), "\n IC 95%: [", round(ic_ajustado[2,1], 3), ",", round(ic_ajustado[2,2], 3), "]\n")
+
+```
+
+```{r}
+efectividad_ajustada <- (1 - or_ajustado[2]) * 100
+cat("   Efectividad real:", round(efectividad_ajustada, 1), "%\n\n")
+
+```
+
+```{r}
+cat("2. EFECTO DEL SEXO (ajustado por vacunación):\n OR hombres vs mujeres:", round(or_ajustado[3], 3), "\n IC 95%: [", round(ic_ajustado[3,1], 3), ",", round(ic_ajustado[3,2], 3), "]\n  Los hombres tienen", round(or_ajustado[3], 1), "veces más riesgo\n\n")
+
+```
+
+```{r}
+# Mostrar el problema de confusión
+diferencia <- efectividad_ajustada - efectividad_simple
+cat("PROBLEMA DE CONFUSIÓN:\n  Efectividad sin ajustar:", round(efectividad_simple, 1), "%\n  Efectividad ajustada por sexo:", round(efectividad_ajustada, 1), "%\n  Diferencia:", round(diferencia, 1), "puntos porcentuales\n")
+
+```
+
+## Predicciones específicas por subgrupo
+
+```{r predicciones-detalladas}
+# Crear todas las combinaciones posibles
+subgrupos <- expand.grid(sexo = c(0, 1), vacunado = c(0, 1))
+subgrupos$probabilidad <- predict(modelo_ajustado, newdata = subgrupos, type = "response")
+
+# Etiquetar grupos
+subgrupos$grupo <- paste(
+  ifelse(subgrupos$sexo == 0, "Mujer", "Hombre"),
+  ifelse(subgrupos$vacunado == 0, "No Vacunada", "Vacunada")
+)
+
+# Tabla de predicciones
+predicciones <- data.frame(
+  Subgrupo = subgrupos$grupo,
+  `Probabilidad de Hospitalización` = paste0(round(subgrupos$probabilidad * 100, 1), "%"),
+  check.names = FALSE
+)
+
+```
+
+```{r}
+print(kable(predicciones))
+```
+
+```{r}
+
+prob_mujer_no_vac <- subgrupos$probabilidad[subgrupos$sexo == 0 & subgrupos$vacunado == 0]
+prob_mujer_vac <- subgrupos$probabilidad[subgrupos$sexo == 0 & subgrupos$vacunado == 1]
+efectividad_mujer <- (1 - (prob_mujer_vac / prob_mujer_no_vac)) * 100
+
+prob_hombre_no_vac <- subgrupos$probabilidad[subgrupos$sexo == 1 & subgrupos$vacunado == 0]
+prob_hombre_vac <- subgrupos$probabilidad[subgrupos$sexo == 1 & subgrupos$vacunado == 1]
+efectividad_hombre <- (1 - (prob_hombre_vac / prob_hombre_no_vac)) * 100
+
+cat("En mujeres:", round(efectividad_mujer, 1), "%\n En hombres:", round(efectividad_hombre, 1), "%\n")
+
+
+```
+
+
+# Caso 3: Clasificación con KNNs
+
+**K-Nearest Neighbors** es un algoritmo de **clasificación supervisada** que funciona observando las características de los **k vecinos más cercanos** en el espacio de características. La clase más frecuente entre esos vecinos será la clase asignada al nuevo individuo. Su características principales son:
+
+- **Supervisado:** Necesita datos etiquetados para entrenar
+- **No paramétrico:** No asume una forma específica de la función
+- **Lazy learning:** No construye un modelo explícito, solo almacena los datos
+- **Sensible a la escala:** Las variables deben estar normalizadas
+
+---
+
+## Ejemplo práctico: Clasificación de perfiles socioeconómicos
+
+Supongamos que necesitamos clasificar individuos en tres perfiles socioeconómicos para un análisis político: **Alto**, **Medio**, y **Bajo**, basándonos en características demográficas.
+
+### Generando datos de ejemplo
+
+```{r datos-ejemplo}
+library(class)
+library(caret)
+library(dplyr)
+library(ggplot2)
+library(knitr)
+
+set.seed(2024)
+
+# Perfil ALTO: mayor edad, mayores ingresos, más educación
+alto <- data.frame(
+  edad = rnorm(100, 48, 8),
+  ingresos = rnorm(100, 75000, 18000),
+  educacion = rnorm(100, 15, 2.5),
+  perfil = "Alto"
+)
+
+# Perfil MEDIO: características intermedias
+medio <- data.frame(
+  edad = rnorm(100, 38, 9),
+  ingresos = rnorm(100, 45000, 12000),
+  educacion = rnorm(100, 11, 2),
+  perfil = "Medio"
+)
+
+# Perfil BAJO: menor edad, menores ingresos, menos educación
+bajo <- data.frame(
+  edad = rnorm(100, 32, 7),
+  ingresos = rnorm(100, 28000, 8000),
+  educacion = rnorm(100, 9, 1.5),
+  perfil = "Bajo"
+)
+
+datos <- rbind(alto, medio, bajo)
+datos$perfil <- factor(datos$perfil, levels = c("Bajo", "Medio", "Alto"))
+
+datos$edad <- pmax(20, pmin(65, datos$edad))
+datos$ingresos <- pmax(18000, datos$ingresos)
+datos$educacion <- pmax(6, pmin(18, datos$educacion))
+
+kable(summary(datos))
+```
+
+### Exploración visual de los datos
+
+```{r visualizacion}
+theme_knn <- theme_minimal() +
+  theme(
+    plot.title = element_text(size = 14, face = "bold"),
+    plot.subtitle = element_text(size = 11, color = "grey40"),
+    legend.position = "bottom"
+  )
+
+# Gráfico 1: Edad vs Ingresos
+p1 <- ggplot(datos, aes(x = edad, y = ingresos, color = perfil)) +
+  geom_point(size = 2, alpha = 0.7) +
+  scale_color_manual(values = c("Bajo" = "#E63946", "Medio" = "#F77F00", "Alto" = "#2E86AB")) +
+  labs(title = "Perfiles por Edad e Ingresos",
+       x = "Edad", y = "Ingresos Anuales", color = "Perfil") +
+  theme_knn
+
+# Gráfico 2: Educación vs Ingresos
+p2 <- ggplot(datos, aes(x = educacion, y = ingresos, color = perfil)) +
+  geom_point(size = 2, alpha = 0.7) +
+  scale_color_manual(values = c("Bajo" = "#E63946", "Medio" = "#F77F00", "Alto" = "#2E86AB")) +
+  labs(title = "Perfiles por Educación e Ingresos",
+       x = "Años de Educación", y = "Ingresos Anuales", color = "Perfil") +
+  theme_knn
+
+print(p1)
+print(p2)
+```
+
+Los grupos muestran separación clara con cierta superposición.
+
+---
+
+## Implementando KNN paso a paso
+
+### Paso 1: Preparar los datos
+
+```{r preparacion}
+# Separar características (X) de etiquetas (y)
+X <- datos[, c("edad", "ingresos", "educacion")]
+y <- datos$perfil
+
+head(X)
+```
+
+```{r normalizacion}
+# Normalizar las características (CRÍTICO para KNN)
+X_normalizado <- scale(X)
+head(round(X_normalizado, 2))
+```
+
+KNN calcula distancias entre observaciones. Si una variable tiene valores mucho mayores (como ingresos vs edad), va a dominar el cálculo de distancia. Por eso es fundamental normalizar.
+
+### Paso 2: División en entrenamiento y prueba
+
+```{r division}
+set.seed(987)
+indices_train <- createDataPartition(y, p = 0.7, list = FALSE)
+
+X_train <- X_normalizado[indices_train, ]
+X_test <- X_normalizado[-indices_train, ]
+y_train <- y[indices_train]
+y_test <- y[-indices_train]
+
+cat("Datos de entrenamiento:", nrow(X_train), "\nDatos de prueba:", nrow(X_test), "\n")
+```
+
+```{r distribucion}
+table(y_train)
+```
+
+### Paso 3: Encontrar el mejor valor de K
+
+```{r optimizar-k}
+valores_k <- c(1, 3, 5, 7, 9, 11, 15, 21)
+precisiones <- numeric(length(valores_k))
+
+for(i in seq_along(valores_k)) {
+  k <- valores_k[i]
+  pred <- knn(train = X_train, test = X_test, cl = y_train, k = k)
+  precisiones[i] <- mean(pred == y_test)
+}
+
+resultados_k <- data.frame(
+  K = valores_k,
+  Precision = round(precisiones * 100, 1)
+)
+
+kable(resultados_k, col.names = c("K", "Precisión (%)"))
+```
+
+```{r grafico-k}
+ggplot(resultados_k, aes(x = K, y = Precision)) +
+  geom_line(color = "#2E86AB", size = 1.2) +
+  geom_point(color = "#E63946", size = 3) +
+  labs(title = "Optimización del Parámetro K",
+       subtitle = "¿Cuántos vecinos considerar?",
+       x = "Número de Vecinos (K)", 
+       y = "Precisión (%)") +
+  theme_knn +
+  geom_vline(xintercept = valores_k[which.max(precisiones)], 
+             linetype = "dashed", color = "red", alpha = 0.7)
+```
+
+```{r mejor-k}
+mejor_k <- valores_k[which.max(precisiones)]
+cat("Mejor K:", mejor_k, "con precisión de", round(max(precisiones) * 100, 1), "%")
+```
+
+Con K muy bajo (como 1) el modelo puede ser ruidoso y sensible a outliers. Con K muy alto puede perder información local y tender hacia la clase mayoritaria. El K óptimo balancea sesgo y varianza.
+
+### Paso 4: Modelo final y evaluación
+
+```{r modelo-final}
+# Entrenar modelo final con el mejor K
+predicciones_final <- knn(train = X_train, test = X_test, 
+                         cl = y_train, k = mejor_k)
+
+# Matriz de confusión
+conf_matrix <- confusionMatrix(predicciones_final, y_test)
+print(conf_matrix$table)
+```
+
+```{r metricas}
+# Métricas detalladas
+cat("Exactitud:", round(conf_matrix$overall['Accuracy'] * 100, 1), "%\n")
+
+# Métricas por clase
+metricas_clase <- data.frame(
+  Clase = c("Bajo", "Medio", "Alto"),
+  Sensibilidad = round(conf_matrix$byClass[, 'Sensitivity'] * 100, 1),
+  Especificidad = round(conf_matrix$byClass[, 'Specificity'] * 100, 1),
+  Exactitud = round(conf_matrix$byClass[, 'Pos Pred Value'] * 100, 1)
+)
+
+kable(metricas_clase)
+```
+
+---
+
+## Ejemplo de predicción: nuevos individuos
+
+```{r prediccion-nuevos}
+# Crear nuevos individuos para clasificar
+nuevos_individuos <- data.frame(
+  edad = c(25, 40, 55),
+  ingresos = c(30000, 60000, 95000),
+  educacion = c(10, 14, 18)
+)
+
+cat("Nuevos individuos a clasificar:\n")
+kable(nuevos_individuos)
+
+# Normalizar usando los mismos parámetros que el conjunto de entrenamiento
+nuevos_norm <- scale(nuevos_individuos, 
+                    center = attr(X_normalizado, "scaled:center"),
+                    scale = attr(X_normalizado, "scaled:scale"))
+
+# Hacer predicciones
+predicciones_nuevos <- knn(train = X_train, test = X_test, 
+                          cl = y_train, k = mejor_k)
+
+# Mostrar resultados
+resultados_nuevos <- data.frame(
+  Individuo = 1:3,
+  Edad = nuevos_individuos$edad,
+  Ingresos = nuevos_individuos$ingresos,
+  Educacion = nuevos_individuos$educacion,
+  Perfil_Predicho = as.character(predicciones_nuevos)
+)
+
+resultados_nuevos[1:3, ]
+```
+
+# Caso 4: Aplicando SVM
+
+## ¿Qué es Support Vector Machine (SVM)?
+
+**Support Vector Machine** es un algoritmo de clasificación que busca la **mejor línea de separación** entre grupos. La idea central es encontrar la frontera que separe las categorías con el **mayor margen posible**.
+
+Pensemos que tenemos que separar dos grupos de objetos en una mesa: **pelotas rojas** y **pelotas azules**. Podríamos poner una regla (línea recta) para separarlas, pero SVM no pone la regla en cualquier lugar.
+
+SVM busca la posición de la regla que esté lo más lejos posible de las pelotas más cercanas de cada color. Es como crear una "zona de seguridad" que garantice la mejor separación posible.
+
+Los puntos más cercanos a esta línea de separación se llaman **vectores de soporte** - son las pelotas más importantes porque definen dónde va la frontera.
+
+### ¿Por qué SVM puede ser mejor?
+
+SVM tiene ventajas únicas: **maneja patrones no lineales**, es **robusto a outliers** porque se enfoca en los puntos más críticos, y **generaliza bien** al buscar el margen máximo de separación.
+
+## El problema: Clasificación de riesgo crediticio
+
+Un banco quiere clasificar solicitantes de crédito en dos categorías: **Bajo riesgo** (probablemente paguen) y **Alto riesgo** (probabilidad de impago).
+
+Tenemos 500 solicitantes con: edad, ingresos mensuales, años de historial crediticio, y relación deuda/ingresos.
+
+## Los datos
+
+```{r datos-crediticios}
+library(e1071)
+library(caret)
+library(dplyr)
+library(ggplot2)
+library(knitr)
+library(gridExtra)
+
+set.seed(456)
+n <- 500
+
+datos <- data.frame(
+  edad = c(rnorm(250, 35, 10), rnorm(250, 45, 12)),
+  ingresos = c(rnorm(250, 60000, 15000), rnorm(250, 35000, 10000)),
+  historial_credito = c(rnorm(250, 8, 3), rnorm(250, 4, 2)),
+  deuda_ingresos = c(rnorm(250, 0.25, 0.1), rnorm(250, 0.65, 0.15))
+)
+
+datos$edad <- pmax(18, pmin(70, datos$edad))
+datos$ingresos <- pmax(20000, datos$ingresos)
+datos$historial_credito <- pmax(0, pmin(20, datos$historial_credito))
+datos$deuda_ingresos <- pmax(0, pmin(1, datos$deuda_ingresos))
+
+print("Estadísticas de los solicitantes:")
+kable(datos %>% 
+      summarise_all(list(Media = ~round(mean(.), 1), SD = ~round(sd(.), 1))))
+```
+
+## Definiendo el riesgo
+
+```{r definir-riesgo}
+datos <- datos %>%
+  mutate(
+    indice_riesgo = -0.3 * scale(edad)[,1] - 0.4 * scale(ingresos)[,1] - 
+                    0.2 * scale(historial_credito)[,1] + 0.5 * scale(deuda_ingresos)[,1],
+    riesgo = factor(ifelse(indice_riesgo > 0, "Alto", "Bajo"), levels = c("Bajo", "Alto"))
+  )
+
+prop_riesgo <- round(prop.table(table(datos$riesgo)) * 100, 1)
+cat("Distribución: Bajo riesgo", prop_riesgo[1], "% | Alto riesgo", prop_riesgo[2], "%")
+```
+
+## Visualización
+
+```{r visualizacion5}
+colores <- c(azul = "#2E86AB", rojo = "#E63946", verde = "#06D6A0", gris = "#6C757D")
+
+theme_science <- function() {
+  theme_minimal() +
+  theme(
+    plot.title = element_text(size = 14, face = "bold", color = "grey20"),
+    axis.title = element_text(size = 11, face = "bold", color = "grey20"),
+    legend.position = "bottom"
+  )
+}
+
+p1 <- ggplot(datos, aes(x = ingresos, y = deuda_ingresos, color = riesgo)) +
+  geom_point(alpha = 0.7, size = 2) +
+  scale_color_manual(values = c("Bajo" = colores[["verde"]], "Alto" = colores[["rojo"]])) +
+  labs(title = "Ingresos vs Ratio Deuda - ¿Dónde poner la frontera?",
+       x = "Ingresos", y = "Ratio Deuda/Ingresos", color = "Riesgo") +
+  theme_science()
+
+p2 <- ggplot(datos, aes(x = edad, y = historial_credito, color = riesgo)) +
+  geom_point(alpha = 0.7, size = 2) +
+  scale_color_manual(values = c("Bajo" = colores[["verde"]], "Alto" = colores[["rojo"]])) +
+  labs(title = "Edad vs Historial Crediticio",
+       x = "Edad", y = "Años Historial", color = "Riesgo") +
+  theme_science()
+
+grid.arrange(p1, p2, ncol = 2)
+```
+
+Los grupos no están perfectamente separados por líneas rectas - acá SVM puede ser superior.
+
+## Aplicando SVM
+
+```{r preparar-datos}
+# Preparar datos
+X <- datos[, c("edad", "ingresos", "historial_credito", "deuda_ingresos")]
+y <- datos$riesgo
+
+set.seed(123)
+indices_entren <- createDataPartition(y, p = 0.7, list = FALSE)
+
+X_entren <- X[indices_entren, ]
+X_prueba <- X[-indices_entren, ]
+y_entren <- y[indices_entren]
+y_prueba <- y[-indices_entren]
+
+cat("Datos entrenamiento:", length(y_entren), "| Datos prueba:", length(y_prueba))
+```
+
+### SVM Lineal vs RBF
+
+```{r modelos-svm}
+# SVM RBF
+svm_rbf <- svm(riesgo ~ ., data = cbind(X_entren, riesgo = y_entren), kernel = "radial")
+pred_rbf <- predict(svm_rbf, X_prueba)
+precision_rbf <- mean(pred_rbf == y_prueba)
+
+cat("SVM RBF:", round(precision_rbf * 100, 1), "%")
+```
+
+### Optimización de parámetros
+
+```{r optimizar}
+valores_cost <- c(0.1, 1, 10) # Controla el equilibrio entre maximizar el margen y minimizar errores de clasificación
+valores_gamma <- c(0.01, 0.1, 1) # Controla qué tan lejos llega la influencia de cada punto de entrenamiento (solo para kernel radial)
+
+resultados <- expand.grid(cost = valores_cost, gamma = valores_gamma)
+resultados$precision <- 0
+
+for(i in 1:nrow(resultados)) {
+  modelo <- svm(riesgo ~ ., data = cbind(X_entren, riesgo = y_entren),
+                kernel = "radial", cost = resultados$cost[i], gamma = resultados$gamma[i])
+  pred <- predict(modelo, X_prueba)
+  resultados$precision[i] <- mean(pred == y_prueba)
+}
+
+mejor_fila <- which.max(resultados$precision)
+mejor_cost <- resultados$cost[mejor_fila]
+mejor_gamma <- resultados$gamma[mejor_fila]
+mejor_precision <- resultados$precision[mejor_fila]
+
+print("Mejores parámetros encontrados:")
+kable(resultados %>% mutate(precision = round(precision * 100, 1)) %>% 
+      arrange(desc(precision)) %>% head(3))
+```
+
+### Modelo final
+
+```{r modelo-final6}
+svm_final <- svm(riesgo ~ ., data = cbind(X_entren, riesgo = y_entren),
+                 kernel = "radial", cost = mejor_cost, gamma = mejor_gamma)
+
+pred_final <- predict(svm_final, X_prueba)
+matriz_final <- table(Predicho = pred_final, Real = y_prueba)
+
+print("Matriz de Confusión:")
+print(matriz_final)
+
+exactitud <- sum(diag(matriz_final)) / sum(matriz_final)
+sensibilidad <- matriz_final[2,2] / sum(matriz_final[,2])
+especificidad <- matriz_final[1,1] / sum(matriz_final[,1])
+
+cat("Exactitud:", round(exactitud * 100, 1), "% | Sensibilidad:", 
+    round(sensibilidad * 100, 1), "% | Especificidad:", round(especificidad * 100, 1), "%")
+```
+
+Una vez entrenado el modelo, lo pueden utilizar par clasificar nuevos individuos y testear.
+
+# Caso 5: Fraude con patrones complejos 
+
+Un banco necesita detectar transacciones fraudulentas. Los fraudsters crean patrones complejos y no lineales que desafían los métodos tradicionales.
+
+## Datos de fraude con patrones complejos
+
+```{r datos-fraude, message=FALSE}
+library(e1071)
+library(class)
+library(pROC)
+library(ggplot2)
+library(dplyr)
+library(knitr)
+library(caret)
+
+set.seed(789)
+n <- 800
+
+# Crear transacciones con patrones más marcados
+datos <- data.frame(
+  monto = exp(rnorm(n, 6, 1.2)),
+  hora = runif(n, 0, 24),
+  dias_ultima = rexp(n, 0.3),
+  freq_mensual = rpois(n, 12)
+)
+
+# Limpiar valores extremos
+datos$monto <- pmax(50, pmin(30000, datos$monto))
+datos$dias_ultima <- pmax(0, pmin(20, datos$dias_ultima))
+datos$freq_mensual <- pmax(1, pmin(80, datos$freq_mensual))
+
+# Crear patrones de fraude más diferenciados
+monto_norm <- scale(datos$monto)[,1]
+freq_norm <- scale(datos$freq_mensual)[,1]
+
+# Patrones más claros para que SVM tenga ventaja
+patron1 <- (datos$monto > 8000) & (datos$hora < 5 | datos$hora > 23)
+patron2 <- (datos$freq_mensual > 40) & (datos$monto < 200) & (datos$dias_ultima < 0.5)
+patron3 <- (monto_norm^2 + freq_norm^2) > 3 & (monto_norm^2 + freq_norm^2) < 5
+patron4 <- (datos$monto * datos$freq_mensual) > 150000 & datos$dias_ultima < 2
+
+# Crear función logística compleja para SVM
+z <- -2 + 0.8*monto_norm + 1.2*freq_norm + 0.5*monto_norm*freq_norm + 
+    0.3*monto_norm^2 - 0.4*freq_norm^2 + 
+    ifelse(datos$hora < 6 | datos$hora > 22, 1.5, 0) +
+    ifelse(datos$dias_ultima < 1, 0.8, 0)
+
+prob_fraude <- 1 / (1 + exp(-z))
+datos$fraude <- rbinom(n, 1, prob_fraude)
+
+# Agregar un poco de ruido
+ruido <- runif(n) < 0.05
+datos$fraude[ruido] <- 1 - datos$fraude[ruido]
+
+datos$fraude_factor <- factor(datos$fraude, levels = c(0, 1), 
+                             labels = c("Legítima", "Fraude"))
+
+# División entrenamiento/prueba
+indices_entren <- createDataPartition(datos$fraude_factor, p = 0.7, list = FALSE)
+X_entren <- datos[indices_entren, c("monto", "hora", "dias_ultima", "freq_mensual")]
+X_prueba <- datos[-indices_entren, c("monto", "hora", "dias_ultima", "freq_mensual")]
+y_entren <- datos$fraude_factor[indices_entren]
+y_prueba <- datos$fraude_factor[-indices_entren]
+y_prueba_num <- as.numeric(y_prueba == "Fraude")
+```
+
+```{r resumen-datos}
+cat("Transacciones fraudulentas:", sum(datos$fraude), 
+    "(", round(mean(datos$fraude) * 100, 1), "%)")
+```
+
+## Visualización de patrones complejos
+
+```{r visualizacion-fraude, fig.width=12, fig.height=5}
+colores <- c(azul = "#2E86AB", rojo = "#E63946", verde = "#06D6A0")
+
+p1 <- ggplot(datos, aes(x = hora, y = monto, color = fraude_factor)) +
+  geom_point(alpha = 0.6, size = 1.5) +
+  scale_color_manual(values = c("Legítima" = colores[["azul"]], "Fraude" = colores[["rojo"]])) +
+  scale_y_log10(labels = scales::dollar_format()) +
+  labs(title = "Patrón No Lineal: Monto vs Hora", x = "Hora", y = "Monto", color = "Tipo") +
+  theme_minimal() + theme(legend.position = "bottom")
+
+p2 <- ggplot(datos, aes(x = scale(monto)[,1], y = scale(freq_mensual)[,1], color = fraude_factor)) +
+  geom_point(alpha = 0.6, size = 1.5) +
+  scale_color_manual(values = c("Legítima" = colores[["azul"]], "Fraude" = colores[["rojo"]])) +
+  labs(title = "Patrón Circular de Fraude", x = "Monto (norm)", y = "Freq (norm)", color = "Tipo") +
+  theme_minimal() + theme(legend.position = "bottom")
+
+gridExtra::grid.arrange(p1, p2, ncol = 2)
+```
+
+## Función para calcular métricas
+
+```{r funcion-metricas}
+calcular_metricas <- function(predicciones, real, probabilidades) {
+  # Matriz de confusión
+  cm <- confusionMatrix(factor(predicciones, levels = c("Legítima", "Fraude")), 
+                       factor(real, levels = c("Legítima", "Fraude")))
+  
+  # Métricas
+  accuracy <- cm$overall['Accuracy']
+  f1 <- cm$byClass['F1']
+  
+  # Matthews Correlation Coefficient
+  tp <- cm$table[2,2]; tn <- cm$table[1,1]
+  fp <- cm$table[2,1]; fn <- cm$table[1,2]
+  mcc <- (tp*tn - fp*fn) / sqrt((tp+fp)*(tp+fn)*(tn+fp)*(tn+fn))
+  
+  # AUC
+  auc <- auc(roc(as.numeric(real == "Fraude"), probabilidades, quiet = TRUE))
+  
+  return(list(accuracy = accuracy, f1 = f1, mcc = mcc, auc = auc))
+}
+```
+
+## Regresión Logística
+
+```{r logistica-fraude}
+modelo_logistico <- glm(fraude_factor ~ ., data = cbind(X_entren, fraude_factor = y_entren), 
+                       family = binomial)
+prob_logistico <- predict(modelo_logistico, X_prueba, type = "response")
+pred_logistico <- ifelse(prob_logistico > 0.5, "Fraude", "Legítima")
+
+metricas_log <- calcular_metricas(pred_logistico, y_prueba, prob_logistico)
+```
+
+## K-Nearest Neighbors
+
+```{r knn-fraude}
+X_entren_norm <- scale(X_entren)
+X_prueba_norm <- scale(X_prueba, center = attr(X_entren_norm, "scaled:center"),
+                      scale = attr(X_entren_norm, "scaled:scale"))
+
+# Encontrar mejor K
+valores_k <- c(3, 5, 7, 11)
+mejor_k <- 7  # Simplificado para brevedad
+
+pred_knn <- knn(train = X_entren_norm, test = X_prueba_norm, cl = y_entren, k = mejor_k)
+
+# Calcular probabilidades
+prob_knn <- numeric(nrow(X_prueba_norm))
+for(i in 1:nrow(X_prueba_norm)) {
+  distancias <- apply(X_entren_norm, 1, function(x) sqrt(sum((x - X_prueba_norm[i,])^2)))
+  vecinos <- order(distancias)[1:mejor_k]
+  prob_knn[i] <- mean(y_entren[vecinos] == "Fraude")
+}
+
+metricas_knn <- calcular_metricas(as.character(pred_knn), y_prueba, prob_knn)
+```
+
+## Support Vector Machine
+
+```{r svm-fraude}
+modelo_svm <- svm(fraude_factor ~ ., data = cbind(X_entren, fraude_factor = y_entren),
+                  kernel = "radial", cost = 10, gamma = 0.1, probability = TRUE)
+
+pred_svm <- predict(modelo_svm, X_prueba)
+pred_svm_prob <- predict(modelo_svm, X_prueba, probability = TRUE)
+prob_svm <- attr(pred_svm_prob, "probabilities")[,"Fraude"]
+
+metricas_svm <- calcular_metricas(as.character(pred_svm), y_prueba, prob_svm)
+```
+
+## Comparación de Resultados
+
+```{r tabla-comparacion}
+resultados <- data.frame(
+  Método = c("SVM (RBF)", "K-NN", "Regresión Logística"),
+  Accuracy = round(c(metricas_svm$accuracy, metricas_knn$accuracy, metricas_log$accuracy), 3),
+  AUC = round(c(metricas_svm$auc, metricas_knn$auc, metricas_log$auc), 3),
+  MCC = round(c(metricas_svm$mcc, metricas_knn$mcc, metricas_log$mcc), 3)
+)
+
+resultados <- resultados[order(resultados$AUC, decreasing = TRUE), ]
+kable(resultados, caption = "Comparación de Métodos - Detección de Fraude")
+```
+
+## Curvas ROC
+
+```{r roc-comparacion, fig.width=10, fig.height=6}
+roc_svm <- roc(y_prueba_num, prob_svm, quiet = TRUE)
+roc_knn <- roc(y_prueba_num, prob_knn, quiet = TRUE)
+roc_log <- roc(y_prueba_num, prob_logistico, quiet = TRUE)
+
+# Graficar con ejes correctos
+plot(roc_svm, col = colores[["rojo"]], lwd = 3, 
+     main = "Comparación de Métodos - Curvas ROC",
+     xlab = "Especificidad (Tasa Falsos Positivos)",
+     ylab = "Sensibilidad (Tasa Verdaderos Positivos)")
+
+lines(roc_knn, col = colores[["verde"]], lwd = 3)
+lines(roc_log, col = colores[["azul"]], lwd = 3)
+
+
+legend("bottomright", 
+       legend = c(paste("SVM (AUC =", round(auc(roc_svm), 3), ")"),
+                 paste("K-NN (AUC =", round(auc(roc_knn), 3), ")"),
+                 paste("Logística (AUC =", round(auc(roc_log), 3), ")"),
+                 "Clasificador Aleatorio"),
+       col = c(colores[["rojo"]], colores[["verde"]], colores[["azul"]], "gray"),
+       lwd = c(3, 3, 3, 2), lty = c(1, 1, 1, 2))
+
+# Grid para mejor visualización
+grid(col = "lightgray", lty = "dotted")
+```
+
+## Conclusiones
+
+```{r conclusiones}
+diferencia_svm_log <- auc(roc_svm) - auc(roc_log)
+cat("SVM supera claramente con AUC =", round(auc(roc_svm), 3), 
+    "vs Logística =", round(auc(roc_log), 3), 
+    "(diferencia =", round(diferencia_svm_log, 3), ")")
+```
+
