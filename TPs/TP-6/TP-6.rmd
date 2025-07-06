@@ -1,0 +1,150 @@
+---
+title: "TP 6: Regresión Logística"
+author: "Roy Joseph Rimachi Costillas"
+output:
+    html_document:
+        toc: yes
+        code_folding: show
+        toc_float: yes
+        df_print: paged
+        theme: united
+        code_download: true
+---
+
+```{r include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+
+options(repos = c(CRAN = "http://cran.rstudio.com"))
+options(digits = 4)
+
+paquetes_necesarios <- c(
+  "ggplot2",
+  "dplyr",
+  "knitr",
+  "broom",
+  "scales",
+  "gridExtra",
+  "tidyr"
+)
+
+paquetes_faltantes <- paquetes_necesarios[!(
+  paquetes_necesarios %in% installed.packages()[, "Package"]
+)]
+
+if (length(paquetes_faltantes) > 0) {
+  install.packages(paquetes_faltantes)
+}
+
+
+library(ggplot2)
+library(dplyr)
+library(knitr)
+library(broom)
+library(scales)
+library(gridExtra)
+library(tidyr)
+```
+
+```{r generar_datos}
+set.seed(927)
+
+n <- 200
+
+# Variables
+urbano <- rbinom(n, 1, 0.6)
+vacunado <- rbinom(n, 1, ifelse(urbano == 1, 0.7, 0.4)) # ms vacunacion urbana
+
+logit_p <- -2 - 1.5 * vacunado + 0.5 * urbano
+prob <- 1 / (1 + exp(-logit_p))
+enfermo <- rbinom(n, 1, prob)
+
+datos <- data.frame(vacunado = vacunado, urbano, enfermo)
+```
+
+```{r eda}
+table(datos$vacunado, datos$enfermo)
+prop.table(table(datos$vacunado, datos$enfermo), 1)
+```
+
+```{r modelo_simple}
+modelo1 <- glm(enfermo ~ vacunado, data = datos, family = binomial)
+summary(modelo1)
+
+# Calcular OR y efectividad
+OR1 <- exp(coef(modelo1)[2])
+efectividad1 <- (1 - OR1) * 100
+cat("OR vacuna : ", round(OR1, 3), "\n")
+cat("Efectividad sin ajustar : ", round(efectividad1, 1), "\n")
+```
+
+```{r}
+modelo2 <- glm(enfermo ~ vacunado + urbano, data = datos, family = binomial)
+summary(modelo2)
+# Calcular ORs y efectividad
+OR_vacuna <- exp(coef(modelo2)[2])
+OR_urbano <- exp(coef(modelo2)[3])
+efectividad2 <- (1 - OR_vacuna) * 100
+cat("OR vacuna (ajustado): ", round(OR_vacuna, 3), "\n")
+cat("OR zona urbana: ", round(OR_urbano, 3), "\n")
+cat("Efectividad ajustada : ", round(efectividad2, 1), "\n")
+```
+
+## Preguntas
+
+### Tabla de frecuencias:
+```{r}
+tabla <- table(
+  vacunado = datos$vacunado,
+  enfermo = datos$enfermo,
+  urbano = datos$urbano
+)
+
+dimnames(tabla) <- list(
+  "Vacunado" = c("No vacunado", "Vacunado"),
+  "Enfermo" = c("Sano", "Enfermo"),
+  "Vivienda" = c("Urbano", "Rural")
+)
+
+kable(tabla, caption = "Relación Vacunado-Enfermo-Vivienda", align = "c")
+```
+
+
+### A. Interpretación de resultados:
+
+* Si el OR de la vacuna es 0.38, ¿qué significa esto en términos de riesgo?
+
+Un resultado de $0.38$ en el Odds Ratio (OR), indicaría que la relación entre sujetos vacunados y sujetos enfermos es inversamente proporcional, esto quiere decir que las chances de enfermar se reducen cuando los sujetos están vacunados; por lo tanto; el riesgo de enfermar se reduce.
+
+* ¿Cómo interpreta una efectividad del 62%?
+
+La efectividad de un modelo de regresión representa que tan bien se adapta o realiza el ajuste para poder clasificar los conjuntos de datos, una taza del 62% no se ve como un resultado muy favorable, debido a que es muy cercano a 50%; por lo tanto, este resultado se debe complementar con otros métodos de análisis como la curva de ROC.
+
+* Si el OR de zona urbana es 1.58, ¿las personas urbanas tienen mayor o menor riesgo que las rurales?
+
+Con un resultados de $1.58$ en OR para la zona urbana, indicaría que las personas urbanas tienen un mayor riesgo de enfermar que las personas rurales.
+
+* ¿Por qué la efectividad puede cambiar entre el modelo simple y el ajustado?
+
+Porqué el modelo simple solo considera una variable independiente y el modelo ajustado considera la adición de más variables. Regularmente un modelo ajustado tienen un mayor porcentaje de efectividad para clasificar.
+
+### B. Limitaciones del estudio observacional:
+* ¿Qué otras variables confusoras no controladas podrían afectar los resultados?
+
+Podríamos considerar también el rango etario de los pacientes, antecedentes clínicos, si tienen enfermedades relacionadas que podrían afectar la efectividad de las vacunas, la actividad física, entre otros.
+
+* Las personas que eligen vacunarse podrían tener características diferentes (edad, salud, cuidado personal), incluso comportamiento, lo cual es complejo de medir. ¿Cómo se le ocurre que podría intentar controlar o advertir acerca de estos potenciales efectos de variables no medidas?
+
+Si, sin duda deben existir más factores que influencian al hecho de que los sujetos estén vacunados o no. Para advertir sobre las posibles variables no medidas en el estudio, es necesario presentar las variables utilizadas y reconocer que el estudio solo conllevo el análisis y control de las variables mencionadas en el reporte. 
+
+Si es factible, podría considerarse analizar la sensibilidad del modelo frente a nuevas variables para validar si existe una diferencia significativa entre incluirlo o no en el estudio.
+
+
+### C. Causalidad vs asociación:
+
+* ¿Este estudio demuestra que la vacuna es la causa de la protección contra la enfermedad?
+
+No, este estudio demuestra que existe una asociación positiva entre estar vacunado y no enfermarse.
+
+* ¿Cómo comunicaría estos resultados sin sobrestimar la evidencia?
+
+Es necesario controlar el diseño del experimento y evitar la inflación de los datos para beneficio propio, también debe mencionarse claramente las asociaciones encontradas dentro del estudio; es necesario además considerar que no se pueden realizar aseveraciones muy marcadas sobre la demostración de la hipótesis puesto que es diseño del estudio solo considera un grupo de factores, más no su totalidad y no existe garantía de tener todos los factores controlados.
